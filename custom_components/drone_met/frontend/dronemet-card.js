@@ -189,8 +189,12 @@ class DroneMetFlightCard extends HTMLElement {
           list-style: none;
           border-top: 1px solid var(--divider-color, #e3e7eb);
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
+          grid-template-columns: repeat(3, minmax(0, 1fr));
           gap: 14px 8px;
+        }
+        @container (max-width: 330px) {
+          .readings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          .drone { width: 44px; height: 44px; flex-basis: 44px; }
         }
         .reading { min-width: 0; }
         .reading-label, .reading-score {
