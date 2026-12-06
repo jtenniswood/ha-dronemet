@@ -182,6 +182,32 @@ re-evaluated when their state changes, while solar elevation and estimated
 illuminance are recalculated every minute. The overall sensor's `retrieved_at`
 attribute records the last completed provider poll.
 
+## Flight Conditions dashboard card
+
+The DroneMet card puts the current flight verdict first, followed by the
+conditions that need attention and the readings behind it. It uses the limits
+for your selected location and drone profile. Kp, cloud clearance, daylight,
+and satellite count appear as advisories when configured that way.
+
+1. Install the version of DroneMet that includes the card and restart Home
+   Assistant.
+2. In your Home Assistant profile, turn on **Advanced mode**. Go to
+   **Settings → Dashboards → ⋮ → Resources**. Add
+   `/drone_met/dronemet-card.js` as a **JavaScript module**.
+3. Edit your dashboard, choose **Add card**, and search for
+   **DroneMet Flight Conditions**. Select your location's main
+   **Flight conditions** sensor, then save the card.
+
+You can also add it as a manual card using the
+[`examples/flight-card.yaml`](examples/flight-card.yaml) configuration.
+Use **View details** to open the underlying Flight conditions sensor.
+
+To try the card with an existing DroneMet beta 7 installation, copy
+[`dronemet-card.js`](custom_components/drone_met/frontend/dronemet-card.js)
+into your Home Assistant configuration's `www` directory and use
+`/local/dronemet-card.js` as the resource URL. Restart Home Assistant if you
+just created the `www` directory.
+
 ## Dashboard and automation examples
 
 Entity IDs depend on your location label. Replace the placeholders in

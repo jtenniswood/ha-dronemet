@@ -1,0 +1,4 @@
+type: custom:dronemet-flight-card
+# Select your DroneMet location's main Flight conditions sensor.
+entity: sensor.dronemet_home_flight_conditions
+# name: Garden launch site
