@@ -1,6 +1,7 @@
 """Regression tests for Home Assistant coordinator behavior."""
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 from unittest import TestCase, mock, skipUnless
 
 try:
@@ -78,7 +79,7 @@ class CoordinatorTests(TestCase):
         coordinator._session = session
         coordinator.config = {}
 
-        data = asyncio.run(coordinator._fetch_dmi())
+        data = asyncio.run(coordinator._fetch_dmi()).current
 
         self.assertEqual(data.visibility, 23.6)
         self.assertEqual(data.low_cloud_cover, 80)
@@ -104,3 +105,143 @@ class CoordinatorTests(TestCase):
 
         self.assertIsNone(_cloud_base_to_m(0))
         self.assertEqual(_cloud_base_to_m(620), 620)
+
+    def test_openmeteo_uses_end_of_hour_for_precipitation_and_gusts(self) -> None:
+        """A dry hour before a wet hour keeps its own gust and rain data."""
+        from custom_components.drone_met.coordinator import DroneMetCoordinator
+
+        coordinator = object.__new__(DroneMetCoordinator)
+        coordinator._lat = 51.5
+        coordinator._lon = 0
+        coordinator.config = {"flight_altitude_max": 100}
+        coordinator._session = mock.Mock()
+        request = mock.MagicMock()
+        coordinator._session.get.return_value = request
+        request.__aenter__.return_value.raise_for_status = mock.Mock()
+        request.__aenter__.return_value.json = mock.AsyncMock(
+            return_value={
+                "current": {"temperature_2m": 18, "wind_gusts_10m": 4},
+                "hourly": {
+                    "time": [
+                        "2026-08-30T12:00",
+                        "2026-08-30T13:00",
+                        "2026-08-30T14:00",
+                    ],
+                    "temperature_2m": [16, 17, 18],
+                    "wind_speed_10m": [3, 3, 3],
+                    "wind_speed_80m": [6, 6, 6],
+                    "wind_speed_120m": [12, 12, 12],
+                    "wind_gusts_10m": [15, 9, 12],
+                    "precipitation": [1, 0, 2],
+                    "precipitation_probability": [100, 10, 95],
+                    "weather_code": [61, 0, 63],
+                    "visibility": [10000, 10000],
+                    "cloud_cover": [2, 2, 2],
+                },
+            }
+        )
+
+        data = asyncio.run(coordinator._fetch_openmeteo())
+        noon = datetime(2026, 8, 30, 12, tzinfo=UTC)
+        dry = data.hourly[noon]
+        wet = data.hourly[noon + timedelta(hours=1)]
+        incomplete = data.hourly[noon + timedelta(hours=2)]
+        self.assertEqual(data.current.gust_speed, 4)
+        self.assertEqual(dry.wind_speed, 6)
+        self.assertEqual(dry.gust_speed, 9)
+        self.assertEqual(dry.precipitation_probability, 10)
+        self.assertFalse(dry.precipitation_active)
+        self.assertEqual(wet.gust_speed, 12)
+        self.assertEqual(wet.precipitation_amount, 2)
+        self.assertTrue(wet.precipitation_active)
+        self.assertIsNone(incomplete.visibility)
+        self.assertIsNone(incomplete.gust_speed)
+        self.assertEqual(
+            coordinator._session.get.call_args.kwargs["params"]["forecast_hours"], 74
+        )
+
+    def test_forecast_rolls_forward_with_configured_limits_and_hourly_daylight(
+        self,
+    ) -> None:
+        """Only upcoming hours are scored, with no live sensor inputs."""
+        from custom_components.drone_met.coordinator import DroneMetCoordinator
+        from custom_components.drone_met.models import FlightData
+
+        coordinator = object.__new__(DroneMetCoordinator)
+        coordinator._lat = 51.5
+        coordinator._lon = 0
+        coordinator.config = {
+            "wind_good_max": 5,
+            "kp_required": True,
+            "satellites_required": True,
+        }
+        now = datetime(2026, 8, 30, 11, 30, tzinfo=UTC)
+        hour = timedelta(hours=1)
+        noon = now.replace(hour=12, minute=0)
+        clear = FlightData(
+            wind_speed=5,
+            gust_speed=7,
+            temperature=16,
+            visibility=10,
+            precipitation_active=False,
+            precipitation_probability=5,
+            cloud_cover=0,
+        )
+        breezy = clear.copy()
+        breezy.wind_speed = 6
+        limited = clear.copy()
+        limited.visibility = None
+        forecast = coordinator._build_forecast(
+            {
+                noon - hour: clear.copy(),
+                noon: clear.copy(),
+                noon + hour: breezy,
+                noon + 2 * hour: limited,
+                noon + 12 * hour: clear.copy(),
+                noon + 71 * hour: clear.copy(),
+                noon + 72 * hour: clear.copy(),
+            },
+            now,
+        )
+
+        self.assertEqual(
+            [item.start for item in forecast],
+            [noon, noon + hour, noon + 2 * hour, noon + 12 * hour, noon + 71 * hour],
+        )
+        self.assertEqual(
+            [item.condition for item in forecast],
+            ["good", "caution", "unknown", "bad", "good"],
+        )
+        self.assertEqual(dict(forecast[1].issues), {"wind": "caution"})
+        self.assertEqual(dict(forecast[2].issues), {"visibility": "unknown"})
+        self.assertEqual(dict(forecast[3].issues), {"daylight": "bad"})
+
+    def test_forecast_merges_only_matching_provider_hours(self) -> None:
+        """Fallback inputs fill gaps without mixing forecast hours."""
+        from custom_components.drone_met.coordinator import (
+            DroneMetCoordinator,
+            _ProviderWeather,
+        )
+        from custom_components.drone_met.models import FlightData
+
+        coordinator = object.__new__(DroneMetCoordinator)
+        coordinator.config = {}
+        noon = datetime(2026, 8, 30, 12, tzinfo=UTC)
+        later = noon + timedelta(hours=1)
+        primary = _ProviderWeather(
+            hourly={noon: FlightData(cloud_base=250, temperature=18)}
+        )
+        fallback = _ProviderWeather(
+            hourly={
+                noon: FlightData(precipitation_probability=10, temperature=19),
+                later: FlightData(precipitation_probability=20, temperature=20),
+            }
+        )
+
+        merged = coordinator._merge_provider_weather(primary, fallback).hourly
+
+        self.assertEqual(merged[noon].temperature, 18)
+        self.assertEqual(merged[noon].cloud_base, 250)
+        self.assertEqual(merged[noon].precipitation_probability, 10)
+        self.assertEqual(merged[later].temperature, 20)
+        self.assertIsNone(merged[later].cloud_base)

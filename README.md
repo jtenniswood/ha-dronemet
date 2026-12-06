@@ -86,6 +86,32 @@ when a level above the ceiling is excluded from scoring. This is deliberately
 more conservative than surface wind alone, but it is still model data rather
 than an observation at the exact flight height.
 
+## Three-day flight weather forecast
+
+Cloud weather providers add a **Forecast good weather hours** sensor to each
+DroneMet device. It counts the hourly forecasts rated good across the next 72
+whole-hour start times. Add the forecast card from the example dashboard to
+see the score and any limiting or missing conditions for each hour in your
+Home Assistant time zone.
+
+[Example dashboard](examples/dashboard.yaml)
+
+Each score uses your configured wind, gust, temperature, visibility and
+precipitation thresholds. Model winds are checked at or below your planned
+ceiling. Daylight uses the estimated light at the forecast time and location.
+Daylight and cloud clearance affect the score when marked required. The
+configured model and its Open-Meteo fallback supply forecast values. Local
+sensor readings, the configured Home Assistant weather entity, observed Kp and
+satellite counts are live inputs and remain on the current-conditions entities.
+Local-only setups do not create a forecast sensor.
+
+The sensor attributes provide the next good hour, the last retrieval time and
+the available hourly results. If fewer than 72 forecasts are available, only
+the returned hours are shown. Missing required inputs cannot produce a good
+score. A count of zero means the forecast has no good hours. With no forecast
+data, the sensor is unknown. Use the live conditions and check the location
+again before flying.
+
 ## Data precedence
 
 Each field is merged independently:
@@ -166,6 +192,8 @@ applies to weather; NOAA remains the independent space-weather source.
 - `sensor.*_flight_conditions`: `good`, `caution`, `bad`, or unavailable.
 - `binary_sensor.*_flight_conditions_problem`: `off` only when all required
   conditions are good; `on` when at least one is caution/bad.
+- **Forecast good weather hours** counts the good hours from a cloud provider
+  and includes the hourly scores in its attributes.
 - One condition sensor and one raw-value sensor for each input.
 - Raw total-cloud, low-cloud, and cloud-base entities plus a
   disabled-by-default fog-cover entity. Cloud clearance is advisory unless

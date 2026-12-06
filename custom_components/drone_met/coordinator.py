@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -47,6 +48,7 @@ from .const import (
     DEFAULT_PROVIDER,
     DEFAULT_SATELLITES_REQUIRED,
     DOMAIN,
+    FORECAST_HOURS,
     KP_NOAA_1M_URL,
     KP_NOAA_3H_URL,
     METNO_API_URL,
@@ -57,13 +59,32 @@ from .const import (
     PROVIDER_METNO,
     PROVIDER_NONE,
     PROVIDER_OPENMETEO,
+    SCORE_GOOD,
     UPDATE_INTERVAL,
 )
-from .models import FlightData, get_thresholds
+from .models import FlightData, ForecastHour, get_thresholds
 from .scoring import evaluate_conditions, overall_condition
 from .twilight import estimate_outdoor_illuminance
 
 _LOGGER = logging.getLogger(__name__)
+
+_HOUR = timedelta(hours=1)
+_OPENMETEO_COMMON_FIELDS = (
+    "temperature_2m",
+    "precipitation",
+    "wind_gusts_10m",
+    "wind_direction_10m",
+    "visibility",
+    "cloud_cover",
+    "cloud_cover_low",
+    "weather_code",
+)
+_OPENMETEO_INTERVAL_FIELDS = (
+    "wind_gusts_10m",
+    "precipitation",
+    "precipitation_probability",
+    "weather_code",
+)
 
 _WEATHER_FIELDS = (
     "wind_speed",
@@ -165,6 +186,14 @@ def _cloud_base_to_m(value: Any) -> float | None:
     return result if result is not None and result > 0 else None
 
 
+@dataclass(slots=True)
+class _ProviderWeather:
+    """Current model inputs and the provider's hourly forecast by start time."""
+
+    current: FlightData = field(default_factory=FlightData)
+    hourly: dict[datetime, FlightData] = field(default_factory=dict)
+
+
 class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
     """Fetch cloud inputs, merge local entities and evaluate conditions."""
 
@@ -188,7 +217,7 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
             self._fetch_kp(),
         )
 
-        provider_data = weather_result.copy()
+        provider_data = weather_result.current.copy()
         provider_data.kp_index = kp_result[0]
         provider_data.kp_observed_at = kp_result[1]
         provider_data.errors.update(kp_result[2])
@@ -197,6 +226,9 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
             if kp_result[1] is not None:
                 provider_data.source_updated_at["kp_index"] = kp_result[1]
         provider_data.retrieved_at = datetime.now(UTC)
+        provider_data.forecast = self._build_forecast(
+            weather_result.hourly, provider_data.retrieved_at
+        )
         self._provider_data = provider_data.copy()
         return self._build_current_data(provider_data)
 
@@ -215,7 +247,9 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
         data = provider_data.copy()
         self._apply_weather_entity(data)
         self._apply_direct_local_entities(data)
-        self._apply_twilight(data)
+        now = datetime.now(UTC)
+        self._apply_twilight(data, now)
+        data.forecast = tuple(hour for hour in data.forecast if hour.start >= now)
 
         thresholds = get_thresholds(self.config)
         data.scores = evaluate_conditions(data, thresholds)
@@ -229,21 +263,52 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
         )
         if not cloud_clearance_enabled:
             data.scores.pop(CONDITION_CLOUD_CLEARANCE, None)
-        required = list(CORE_CONDITIONS)
-        if not self.config.get(CONF_DAYLIGHT_REQUIRED, DEFAULT_DAYLIGHT_REQUIRED):
-            required.remove(CONDITION_DAYLIGHT)
+        required = self._required_weather_conditions()
         if self.config.get(CONF_KP_REQUIRED, DEFAULT_KP_REQUIRED):
             required.append(CONDITION_KP)
         if self.config.get(CONF_SATELLITES_REQUIRED, DEFAULT_SATELLITES_REQUIRED):
             required.append(CONDITION_SATELLITES)
-        if cloud_clearance_required:
-            required.append(CONDITION_CLOUD_CLEARANCE)
         data.overall = overall_condition(data.scores, required)
         return data
 
-    async def _fetch_weather(self) -> FlightData:
+    def _required_weather_conditions(self) -> list[str]:
+        required = list(CORE_CONDITIONS)
+        if not self.config.get(CONF_DAYLIGHT_REQUIRED, DEFAULT_DAYLIGHT_REQUIRED):
+            required.remove(CONDITION_DAYLIGHT)
+        if self.config.get(
+            CONF_CLOUD_CLEARANCE_REQUIRED, DEFAULT_CLOUD_CLEARANCE_REQUIRED
+        ):
+            required.append(CONDITION_CLOUD_CLEARANCE)
+        return required
+
+    def _build_forecast(
+        self, hourly: dict[datetime, FlightData], now: datetime
+    ) -> tuple[ForecastHour, ...]:
+        thresholds = get_thresholds(self.config)
+        required = self._required_weather_conditions()
+        end = now + FORECAST_HOURS * _HOUR
+        forecast = []
+        for start, data in sorted(hourly.items()):
+            if not now <= start < end:
+                continue
+            self._apply_twilight(data, start)
+            scores = evaluate_conditions(data, thresholds)
+            forecast.append(
+                ForecastHour(
+                    start=start,
+                    condition=overall_condition(scores, required),
+                    issues=tuple(
+                        (key, scores[key])
+                        for key in required
+                        if scores[key] != SCORE_GOOD
+                    ),
+                )
+            )
+        return tuple(forecast)
+
+    async def _fetch_weather(self) -> _ProviderWeather:
         if self._provider == PROVIDER_NONE:
-            return FlightData()
+            return _ProviderWeather()
 
         if self._provider == PROVIDER_OPENMETEO:
             return await self._safe_weather_fetch(
@@ -257,7 +322,7 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
                 self._safe_weather_fetch(PROVIDER_METNO, self._fetch_metno),
                 self._safe_weather_fetch(PROVIDER_OPENMETEO, self._fetch_openmeteo),
             )
-            return self._merge_weather(metno, openmeteo)
+            return self._merge_provider_weather(metno, openmeteo)
 
         if self._provider == PROVIDER_DMI:
             # DMI HARMONIE supplies low-level cloud, fog and cloud-base fields;
@@ -267,22 +332,42 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
                 self._safe_weather_fetch(PROVIDER_DMI, self._fetch_dmi),
                 self._safe_weather_fetch(PROVIDER_OPENMETEO, self._fetch_openmeteo),
             )
-            return self._merge_weather(dmi, openmeteo)
+            return self._merge_provider_weather(dmi, openmeteo)
 
-        return FlightData(errors={"weather": f"Unknown provider: {self._provider}"})
+        return _ProviderWeather(
+            current=FlightData(
+                errors={"weather": f"Unknown provider: {self._provider}"}
+            )
+        )
 
     async def _safe_weather_fetch(
         self,
         provider: str,
-        fetcher: Callable[[], Awaitable[FlightData]],
-    ) -> FlightData:
+        fetcher: Callable[[], Awaitable[_ProviderWeather]],
+    ) -> _ProviderWeather:
         try:
             return await fetcher()
         except TimeoutError:
-            return FlightData(errors={provider: "Request timed out"})
+            return _ProviderWeather(
+                current=FlightData(errors={provider: "Request timed out"})
+            )
         except (aiohttp.ClientError, KeyError, TypeError, ValueError) as err:
             _LOGGER.debug("%s weather fetch failed: %s", provider, err)
-            return FlightData(errors={provider: type(err).__name__})
+            return _ProviderWeather(
+                current=FlightData(errors={provider: type(err).__name__})
+            )
+
+    def _merge_provider_weather(
+        self, primary: _ProviderWeather, fallback: _ProviderWeather
+    ) -> _ProviderWeather:
+        hourly = {**fallback.hourly, **primary.hourly}
+        for start in primary.hourly.keys() & fallback.hourly.keys():
+            hourly[start] = self._merge_weather(
+                primary.hourly[start], fallback.hourly[start]
+            )
+        return _ProviderWeather(
+            self._merge_weather(primary.current, fallback.current), hourly
+        )
 
     def _merge_weather(self, primary: FlightData, fallback: FlightData) -> FlightData:
         merged = primary.copy()
@@ -331,30 +416,44 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
             return None
         return max(eligible.items(), key=lambda item: item[1])
 
-    async def _fetch_openmeteo(self) -> FlightData:
+    async def _fetch_openmeteo(self) -> _ProviderWeather:
+        return await self._fetch_openmeteo_model(
+            "Open-Meteo", (10, 80, 120), ("precipitation_probability",)
+        )
+
+    async def _fetch_dmi(self) -> _ProviderWeather:
+        return await self._fetch_openmeteo_model(
+            "DMI HARMONIE via Open-Meteo",
+            (10, 50, 100, 150),
+            ("cloud_cover_2m", "cloud_base"),
+            model="dmi_seamless",
+        )
+
+    async def _fetch_openmeteo_model(
+        self,
+        source: str,
+        wind_heights: tuple[int, ...],
+        extra_fields: tuple[str, ...],
+        *,
+        model: str | None = None,
+    ) -> _ProviderWeather:
+        fields = (
+            *_OPENMETEO_COMMON_FIELDS,
+            *extra_fields,
+            *(f"wind_speed_{height}m" for height in wind_heights),
+        )
         params = {
             "latitude": round(self._lat, 3),
             "longitude": round(self._lon, 3),
-            "current": ",".join(
-                (
-                    "temperature_2m",
-                    "precipitation",
-                    "precipitation_probability",
-                    "wind_speed_10m",
-                    "wind_speed_80m",
-                    "wind_speed_120m",
-                    "wind_gusts_10m",
-                    "wind_direction_10m",
-                    "visibility",
-                    "cloud_cover",
-                    "cloud_cover_low",
-                    "weather_code",
-                )
-            ),
+            "current": ",".join(fields),
+            "hourly": ",".join(fields),
             "wind_speed_unit": "ms",
             "timezone": "UTC",
-            "forecast_days": 1,
+            # Include the current hour and the last forecast hour's endpoint.
+            "forecast_hours": FORECAST_HOURS + 2,
         }
+        if model is not None:
+            params["models"] = model
         async with self._session.get(
             OPENMETEO_API_URL,
             params=params,
@@ -363,18 +462,47 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
             response.raise_for_status()
             payload = await response.json()
 
-        current = payload["current"]
+        current = self._openmeteo_data(payload["current"], source, wind_heights)
+        hourly = {}
+        series = payload.get("hourly")
+        if isinstance(series, dict) and isinstance(series.get("time"), list):
+            rows = {
+                start: {
+                    key: values[index]
+                    for key in fields
+                    if isinstance((values := series.get(key)), list)
+                    and index < len(values)
+                }
+                for index, timestamp in enumerate(series["time"])
+                if (start := _parse_datetime(timestamp)) is not None
+            }
+            for start, values in rows.items():
+                end_values = rows.get(start + _HOUR, {})
+                # Open-Meteo reports gust maxima and precipitation for the
+                # preceding hour. Use the row at the end of the forecast hour.
+                period = {
+                    key: end_values.get(key) for key in _OPENMETEO_INTERVAL_FIELDS
+                }
+                data = self._openmeteo_data(
+                    {**values, **period, "time": start.isoformat()},
+                    source,
+                    wind_heights,
+                )
+                if data.sources:
+                    hourly[start] = data
+        return _ProviderWeather(current, hourly)
+
+    def _openmeteo_data(
+        self, values: dict[str, Any], source: str, wind_heights: tuple[int, ...]
+    ) -> FlightData:
         levels = {
-            height: value
-            for height, key in (
-                ("10m", "wind_speed_10m"),
-                ("80m", "wind_speed_80m"),
-                ("120m", "wind_speed_120m"),
-            )
-            if (value := _as_float(current.get(key))) is not None
+            f"{height}m": value
+            for height in wind_heights
+            if (value := _as_float(values.get(f"wind_speed_{height}m"))) is not None
         }
-        precipitation = _as_float(current.get("precipitation"))
-        weather_code = _as_float(current.get("weather_code"))
+        scored_wind = self._wind_for_flight_ceiling(levels)
+        precipitation = _as_float(values.get("precipitation"))
+        weather_code = _as_float(values.get("weather_code"))
         precipitation_active = None
         if precipitation is not None or weather_code is not None:
             precipitation_active = bool(
@@ -383,125 +511,31 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
             )
 
         data = FlightData(
-            wind_speed=(
-                scored_wind[1]
-                if (scored_wind := self._wind_for_flight_ceiling(levels)) is not None
-                else None
-            ),
+            wind_speed=scored_wind[1] if scored_wind else None,
             wind_speed_levels=levels,
-            gust_speed=_as_float(current.get("wind_gusts_10m")),
-            wind_direction=_as_float(current.get("wind_direction_10m")),
-            temperature=_as_float(current.get("temperature_2m")),
+            gust_speed=_as_float(values.get("wind_gusts_10m")),
+            wind_direction=_as_float(values.get("wind_direction_10m")),
+            temperature=_as_float(values.get("temperature_2m")),
             precipitation_active=precipitation_active,
             precipitation_amount=precipitation,
             precipitation_probability=_as_float(
-                current.get("precipitation_probability")
+                values.get("precipitation_probability")
             ),
             visibility=(
                 visibility_m / 1000.0
-                if (visibility_m := _as_float(current.get("visibility"))) is not None
+                if (visibility_m := _as_float(values.get("visibility"))) is not None
                 else None
             ),
-            cloud_cover=_as_float(current.get("cloud_cover")),
-            low_cloud_cover=_as_float(current.get("cloud_cover_low")),
-            provider_observed_at=_parse_datetime(current.get("time")),
+            cloud_cover=_as_float(values.get("cloud_cover")),
+            low_cloud_cover=_as_float(values.get("cloud_cover_low")),
+            fog_cover=_as_float(values.get("cloud_cover_2m")),
+            cloud_base=_cloud_base_to_m(values.get("cloud_base")),
+            provider_observed_at=_parse_datetime(values.get("time")),
         )
-        for field_name in _WEATHER_FIELDS:
-            if getattr(data, field_name) is not None:
-                data.sources[field_name] = "Open-Meteo"
-                if data.provider_observed_at is not None:
-                    data.source_updated_at[field_name] = data.provider_observed_at
+        self._attribute_weather(data, source)
         return data
 
-    async def _fetch_dmi(self) -> FlightData:
-        """Fetch DMI HARMONIE fields through Open-Meteo's model endpoint."""
-        params = {
-            "latitude": round(self._lat, 3),
-            "longitude": round(self._lon, 3),
-            "models": "dmi_seamless",
-            "current": ",".join(
-                (
-                    "temperature_2m",
-                    "precipitation",
-                    "wind_speed_10m",
-                    "wind_speed_50m",
-                    "wind_speed_100m",
-                    "wind_speed_150m",
-                    "wind_gusts_10m",
-                    "wind_direction_10m",
-                    "visibility",
-                    "cloud_cover",
-                    "cloud_cover_low",
-                    "cloud_cover_2m",
-                    "cloud_base",
-                    "weather_code",
-                )
-            ),
-            "wind_speed_unit": "ms",
-            "timezone": "UTC",
-            "forecast_days": 1,
-        }
-        async with self._session.get(
-            OPENMETEO_API_URL,
-            params=params,
-            timeout=aiohttp.ClientTimeout(total=15),
-        ) as response:
-            response.raise_for_status()
-            payload = await response.json()
-
-        current = payload["current"]
-        levels = {
-            height: value
-            for height, key in (
-                ("10m", "wind_speed_10m"),
-                ("50m", "wind_speed_50m"),
-                ("100m", "wind_speed_100m"),
-                ("150m", "wind_speed_150m"),
-            )
-            if (value := _as_float(current.get(key))) is not None
-        }
-        precipitation = _as_float(current.get("precipitation"))
-        weather_code = _as_float(current.get("weather_code"))
-        precipitation_active = None
-        if precipitation is not None or weather_code is not None:
-            precipitation_active = bool(
-                (precipitation is not None and precipitation > 0)
-                or (weather_code is not None and weather_code >= 51)
-            )
-
-        cloud_base = _cloud_base_to_m(current.get("cloud_base"))
-
-        data = FlightData(
-            wind_speed=(
-                scored_wind[1]
-                if (scored_wind := self._wind_for_flight_ceiling(levels)) is not None
-                else None
-            ),
-            wind_speed_levels=levels,
-            gust_speed=_as_float(current.get("wind_gusts_10m")),
-            wind_direction=_as_float(current.get("wind_direction_10m")),
-            temperature=_as_float(current.get("temperature_2m")),
-            precipitation_active=precipitation_active,
-            precipitation_amount=precipitation,
-            visibility=(
-                visibility_m / 1000.0
-                if (visibility_m := _as_float(current.get("visibility"))) is not None
-                else None
-            ),
-            cloud_cover=_as_float(current.get("cloud_cover")),
-            low_cloud_cover=_as_float(current.get("cloud_cover_low")),
-            fog_cover=_as_float(current.get("cloud_cover_2m")),
-            cloud_base=cloud_base,
-            provider_observed_at=_parse_datetime(current.get("time")),
-        )
-        for field_name in _WEATHER_FIELDS:
-            if getattr(data, field_name) is not None:
-                data.sources[field_name] = "DMI HARMONIE via Open-Meteo"
-                if data.provider_observed_at is not None:
-                    data.source_updated_at[field_name] = data.provider_observed_at
-        return data
-
-    async def _fetch_metno(self) -> FlightData:
+    async def _fetch_metno(self) -> _ProviderWeather:
         params = {"lat": round(self._lat, 3), "lon": round(self._lon, 3)}
         headers = {"User-Agent": METNO_USER_AGENT}
         async with self._session.get(
@@ -514,26 +548,48 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
             payload = await response.json()
 
         timeseries = payload["properties"]["timeseries"]
-        current = timeseries[0]
-        instant = current["data"]["instant"]["details"]
+        current = self._metno_data(timeseries[0]) if timeseries else FlightData()
+        hourly = {}
+        for row in timeseries:
+            try:
+                data = self._metno_data(row, forecast=True)
+            except (AttributeError, KeyError, TypeError):
+                continue
+            if data.provider_observed_at is not None and data.sources:
+                hourly[data.provider_observed_at] = data
+        return _ProviderWeather(current, hourly)
+
+    def _metno_data(self, row: dict[str, Any], *, forecast: bool = False) -> FlightData:
+        values = row["data"]
+        instant = values["instant"]["details"]
+        wind_speed = _as_float(instant.get("wind_speed"))
         data = FlightData(
-            wind_speed=_as_float(instant.get("wind_speed")),
+            wind_speed=wind_speed,
+            wind_speed_levels={"10m": wind_speed} if wind_speed is not None else {},
             gust_speed=_as_float(instant.get("wind_speed_of_gust")),
             wind_direction=_as_float(instant.get("wind_from_direction")),
             temperature=_as_float(instant.get("air_temperature")),
             cloud_cover=_as_float(instant.get("cloud_area_fraction")),
             low_cloud_cover=_as_float(instant.get("cloud_area_fraction_low")),
             fog_cover=_as_float(instant.get("fog_area_fraction")),
-            provider_observed_at=_parse_datetime(current.get("time")),
+            provider_observed_at=_parse_datetime(row.get("time")),
         )
+        if forecast:
+            next_hour = values.get("next_1_hours", {}).get("details", {})
+            data.precipitation_amount = _as_float(next_hour.get("precipitation_amount"))
+            data.precipitation_probability = _as_float(
+                next_hour.get("probability_of_precipitation")
+            )
+        self._attribute_weather(data, "MET Norway")
+        return data
+
+    @staticmethod
+    def _attribute_weather(data: FlightData, source: str) -> None:
         for field_name in _WEATHER_FIELDS:
             if getattr(data, field_name) is not None:
-                data.sources[field_name] = "MET Norway"
+                data.sources[field_name] = source
                 if data.provider_observed_at is not None:
                     data.source_updated_at[field_name] = data.provider_observed_at
-        if data.wind_speed is not None:
-            data.wind_speed_levels = {"10m": data.wind_speed}
-        return data
 
     async def _fetch_kp(
         self,
@@ -730,12 +786,11 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
         data.sources[field_name] = entity_id
         data.source_updated_at[field_name] = state.last_updated
 
-    def _apply_twilight(self, data: FlightData) -> None:
-        now = datetime.now(UTC)
+    def _apply_twilight(self, data: FlightData, at: datetime) -> None:
         observer = Observer(latitude=self._lat, longitude=self._lon)
-        data.solar_elevation = round(float(astral_elevation(observer, now)), 2)
+        data.solar_elevation = round(float(astral_elevation(observer, at)), 2)
         data.sources["solar_elevation"] = "Astral"
-        data.source_updated_at["solar_elevation"] = now
+        data.source_updated_at["solar_elevation"] = at
 
         if not data.illuminance_estimated and data.illuminance is not None:
             return
@@ -749,4 +804,4 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
         )
         data.illuminance_estimated = True
         data.sources["illuminance"] = "Estimated from solar elevation and cloud cover"
-        data.source_updated_at["illuminance"] = now
+        data.source_updated_at["illuminance"] = at

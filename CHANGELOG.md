@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add a rolling three-day hourly flight weather forecast with a good-hour
+  count, an hourly breakdown in the example dashboard, and missing-data
+  handling for partial forecasts.
+
 ## 0.2.0-beta.7
 
 - Add raw low-cloud-cover and cloud-base entities plus an optional fog-cover

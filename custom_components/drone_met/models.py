@@ -195,6 +195,15 @@ def validate_thresholds(thresholds: FlightThresholds) -> bool:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class ForecastHour:
+    """Scored model conditions for the hour beginning at start."""
+
+    start: datetime
+    condition: str
+    issues: tuple[tuple[str, str], ...]
+
+
 @dataclass(slots=True)
 class FlightData:
     """Current merged inputs and derived conditions for one location."""
@@ -225,6 +234,7 @@ class FlightData:
     errors: dict[str, str] = field(default_factory=dict)
     scores: dict[str, str] = field(default_factory=dict)
     overall: str = "unknown"
+    forecast: tuple[ForecastHour, ...] = ()
 
     def copy(self) -> FlightData:
         """Return a copy safe to modify during local-data merging."""
