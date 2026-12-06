@@ -67,7 +67,7 @@ class DroneProfile:
     key: str
     name: str
     manufacturer: str
-    weight_g: int | None
+    weight_g: float | None
     official_max_wind_ms: float | None
     official_temperature_min_c: float | None
     official_temperature_max_c: float | None
@@ -97,7 +97,46 @@ MINI_4_PRO_THRESHOLDS = FlightThresholds(
     cloud_clearance_buffer=100.0,
 )
 
+
+def _dji_profile(
+    key: str, model: str, weight_g: float, wind_ms: float, temperature_min_c: float
+) -> DroneProfile:
+    """Use DJI's aircraft ratings with DroneMet's conservative defaults."""
+    return DroneProfile(
+        key=key,
+        name=f"DJI {model}",
+        manufacturer="DJI",
+        weight_g=weight_g,
+        official_max_wind_ms=wind_ms,
+        official_temperature_min_c=temperature_min_c,
+        official_temperature_max_c=40.0,
+        thresholds=replace(
+            MINI_4_PRO_THRESHOLDS,
+            wind_good_max=min(MINI_4_PRO_THRESHOLDS.wind_good_max, wind_ms - 2.0),
+            wind_hard_max=wind_ms,
+            gust_good_max=min(MINI_4_PRO_THRESHOLDS.gust_good_max, wind_ms - 1.0),
+            gust_hard_max=wind_ms,
+        ),
+    )
+
+
 DRONE_PROFILES: dict[str, DroneProfile] = {
+    "dji_air_3": _dji_profile("dji_air_3", "Air 3", 720, 12.0, -10.0),
+    "dji_air_3s": _dji_profile("dji_air_3s", "Air 3S", 724, 12.0, -10.0),
+    "dji_avata_2": _dji_profile("dji_avata_2", "Avata 2", 377, 10.7, -10.0),
+    "dji_avata_360": _dji_profile("dji_avata_360", "Avata 360", 455, 10.7, -10.0),
+    "dji_flip": _dji_profile("dji_flip", "Flip", 249, 10.7, -10.0),
+    # DJI rates the Inspire 3 at 12 m/s for takeoff/landing and 14 m/s in flight.
+    "dji_inspire_3": _dji_profile("dji_inspire_3", "Inspire 3", 3995, 12.0, -20.0),
+    "dji_lito_1": _dji_profile("dji_lito_1", "Lito 1", 249, 10.7, 0.0),
+    "dji_lito_x1": _dji_profile("dji_lito_x1", "Lito X1", 249, 10.7, -10.0),
+    "dji_mavic_3_pro": _dji_profile("dji_mavic_3_pro", "Mavic 3 Pro", 958, 12.0, -10.0),
+    "dji_mavic_4_pro": _dji_profile(
+        "dji_mavic_4_pro", "Mavic 4 Pro", 1063, 12.0, -10.0
+    ),
+    "dji_mini_2_se": _dji_profile("dji_mini_2_se", "Mini 2 SE", 246, 10.7, 0.0),
+    "dji_mini_3": _dji_profile("dji_mini_3", "Mini 3", 248, 10.7, -10.0),
+    "dji_mini_3_pro": _dji_profile("dji_mini_3_pro", "Mini 3 Pro", 249, 10.7, -10.0),
     DEFAULT_DRONE_MODEL: DroneProfile(
         key=DEFAULT_DRONE_MODEL,
         name="DJI Mini 4 Pro",
@@ -108,6 +147,10 @@ DRONE_PROFILES: dict[str, DroneProfile] = {
         official_temperature_max_c=40.0,
         thresholds=MINI_4_PRO_THRESHOLDS,
     ),
+    "dji_mini_4k": _dji_profile("dji_mini_4k", "Mini 4K", 246, 10.7, 0.0),
+    "dji_mini_5_pro": _dji_profile("dji_mini_5_pro", "Mini 5 Pro", 249.9, 12.0, -10.0),
+    "dji_neo": _dji_profile("dji_neo", "Neo", 135, 8.0, -10.0),
+    "dji_neo_2": _dji_profile("dji_neo_2", "Neo 2", 151, 10.7, -10.0),
     DRONE_CUSTOM: DroneProfile(
         key=DRONE_CUSTOM,
         name="Custom drone",

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add DJI camera drone presets, including the Lito X1 and Avata 2, with
+  model-specific wind resistance ratings.
+- When changing to a different preset, apply its wind, gust, and temperature
+  limits by default. The reconfigure form can keep previously saved limits.
+
 ## 0.2.0-beta.7
 
 - Add raw low-cloud-cover and cloud-base entities plus an optional fog-cover

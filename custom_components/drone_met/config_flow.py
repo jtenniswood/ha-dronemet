@@ -11,6 +11,7 @@ from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import selector
 
 from .const import (
+    AIRCRAFT_LIMIT_OPTIONS,
     CONF_CLOUD_CLEARANCE_REQUIRED,
     CONF_CUSTOM_DRONE_NAME,
     CONF_DAYLIGHT_REQUIRED,
@@ -46,10 +47,13 @@ from .models import (
     DEFAULT_DRONE_MODEL,
     DRONE_CUSTOM,
     DRONE_PROFILES,
+    get_profile,
     get_thresholds,
     thresholds_as_options,
     validate_thresholds,
 )
+
+USE_PRESET_LIMITS = "use_preset_limits"
 
 
 def _number_box(
@@ -259,13 +263,27 @@ class DroneMetConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         entry = self._get_reconfigure_entry()
         current = {**entry.data, **entry.options}
         if user_input is not None:
-            data = dict(entry.data)
-            data.update(user_input)
+            data = {**entry.data, **user_input}
+            use_preset_limits = data.pop(USE_PRESET_LIMITS, True)
+            options = dict(entry.options)
+            if (
+                use_preset_limits
+                and data[CONF_DRONE_MODEL] != DRONE_CUSTOM
+                and data[CONF_DRONE_MODEL] != get_profile(current).key
+            ):
+                # The options form saves all displayed limits, including defaults.
+                # Clear old aircraft values from both possible storage locations.
+                for key in AIRCRAFT_LIMIT_OPTIONS:
+                    data.pop(key, None)
+                    options.pop(key, None)
             if update_and_abort := getattr(self, "async_update_and_abort", None):
-                return update_and_abort(entry, data_updates=data)
-            return self.async_update_reload_and_abort(entry, data_updates=data)
+                return update_and_abort(entry, data=data, options=options)
+            return self.async_update_reload_and_abort(entry, data=data, options=options)
         return self.async_show_form(
-            step_id="reconfigure", data_schema=_core_schema(current)
+            step_id="reconfigure",
+            data_schema=_core_schema(current).extend(
+                {vol.Required(USE_PRESET_LIMITS, default=True): bool}
+            ),
         )
 
     @staticmethod

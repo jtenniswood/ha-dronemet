@@ -3,10 +3,12 @@
 from dataclasses import replace
 from unittest import TestCase
 
+from custom_components.drone_met.const import CONF_DRONE_MODEL
 from custom_components.drone_met.models import (
     DEFAULT_DRONE_MODEL,
     DRONE_PROFILES,
     MINI_4_PRO_THRESHOLDS,
+    get_profile,
     validate_thresholds,
 )
 
@@ -22,7 +24,27 @@ class ModelTests(TestCase):
         self.assertEqual(profile.official_temperature_max_c, 40)
 
     def test_default_limits_are_consistent(self) -> None:
-        self.assertTrue(validate_thresholds(MINI_4_PRO_THRESHOLDS))
+        for key, profile in DRONE_PROFILES.items():
+            with self.subTest(profile=key):
+                self.assertIs(get_profile({CONF_DRONE_MODEL: key}), profile)
+                self.assertEqual(key, profile.key)
+                self.assertTrue(validate_thresholds(profile.thresholds))
+                if profile.official_max_wind_ms is not None:
+                    self.assertEqual(
+                        profile.thresholds.wind_hard_max, profile.official_max_wind_ms
+                    )
+                    self.assertEqual(
+                        profile.thresholds.gust_hard_max, profile.official_max_wind_ms
+                    )
+                    self.assertGreaterEqual(
+                        profile.thresholds.temperature_hard_min,
+                        profile.official_temperature_min_c,
+                    )
+
+    def test_unknown_profile_uses_original_defaults(self) -> None:
+        self.assertIs(
+            get_profile({CONF_DRONE_MODEL: "unknown"}).thresholds, MINI_4_PRO_THRESHOLDS
+        )
 
     def test_rejects_inverted_limits(self) -> None:
         invalid = replace(

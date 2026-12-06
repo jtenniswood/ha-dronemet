@@ -47,7 +47,11 @@
           "latitude": "Latitude",
           "longitude": "Longitude",
           "drone_model": "Drone profile",
-          "weather_provider": "Weather provider"
+          "weather_provider": "Weather provider",
+          "use_preset_limits": "Use preset weather limits when changing drone"
+        },
+        "data_description": {
+          "use_preset_limits": "Apply the new preset's wind, gust, and temperature limits. Turn this off to keep your saved limits."
         }
       }
     },

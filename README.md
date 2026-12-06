@@ -72,6 +72,40 @@ The preset deliberately uses a more
 conservative 0 °C hard minimum and 5 °C recommended minimum. Every threshold
 is editable in **Settings → Devices & services → DroneMet → Configure**.
 
+### DJI drone profiles
+
+The presets cover DJI's UK consumer and cinematography camera-drone lineup
+and selected earlier models. See the [DJI Store lineup](https://store.dji.com/uk?set_country=gb)
+and [camera drone comparison](https://store.dji.com/uk/selection/camera-drones).
+
+| Drone | DJI wind rating (m/s) | DJI aircraft operating temperature (°C) |
+|---|---:|---:|
+| [DJI Air 3](https://www.dji.com/support/product/air-3) | 12 | −10 to 40 |
+| [DJI Air 3S](https://www.dji.com/air-3s/specs) | 12 | −10 to 40 |
+| [DJI Avata 2](https://www.dji.com/avata-2/specs) | 10.7 | −10 to 40 |
+| [DJI Avata 360](https://www.dji.com/se/avata-360/specs?set_region=SE) | 10.7 | −10 to 40 |
+| [DJI Flip](https://www.dji.com/flip/specs) | 10.7 | −10 to 40 |
+| [DJI Inspire 3](https://www.dji.com/inspire-3/specs) | 12 at takeoff and landing | −20 to 40 |
+| [DJI Lito 1](https://www.dji.com/uk/lito-1/specs?set_region=GB&site=brandsite) | 10.7 | 0 to 40 |
+| [DJI Lito X1](https://www.dji.com/se/lito-x1/specs?set_region=SE) | 10.7 | −10 to 40 |
+| [DJI Mavic 3 Pro and Pro Cine](https://www.dji.com/mavic-3-pro/specs) | 12 | −10 to 40 |
+| [DJI Mavic 4 Pro](https://www.dji.com/mavic-4-pro/specs) | 12 | −10 to 40 |
+| [DJI Mini 2 SE](https://www.dji.com/mini-2-se/specs) | 10.7 | 0 to 40 |
+| [DJI Mini 3](https://www.dji.com/mini-3/specs) | 10.7 | −10 to 40 |
+| [DJI Mini 3 Pro](https://www.dji.com/support/product/mini-3-pro) | 10.7 | −10 to 40 |
+| [DJI Mini 4 Pro](https://www.dji.com/mini-4-pro/specs) | 10.7 | −10 to 40 |
+| [DJI Mini 4K](https://www.dji.com/mini-2-se/specs) | 10.7 | 0 to 40 |
+| [DJI Mini 5 Pro](https://www.dji.com/uk/mini-5-pro/specs?set_region=GB&site=brandsite) | 12 | −10 to 40 |
+| [DJI Neo](https://www.dji.com/neo/specs) | 8 | −10 to 40 |
+| [DJI Neo 2](https://www.dji.com/uk/neo-2/specs?set_region=GB&site=brandsite) | 10.7 | −10 to 40 |
+
+DroneMet uses the published wind rating as the hard limit for both wind and
+gusts. The recommended limits are at most 7 m/s for wind and 9 m/s for gusts,
+with at least 2 m/s and 1 m/s of headroom, respectively. All the DJI presets use
+0–40 °C as the hard temperature range and 5–38 °C as the recommended range.
+
+### Planned flight ceiling
+
 The default planned-flight ceiling is 120 m AGL and the default cloud-base
 caution buffer is 100 m. Set the ceiling to 100 m (or your lower applicable
 limit) in **Configure**. This field describes the mission envelope; it is not a
@@ -148,9 +182,17 @@ side. Follow the one-time rename procedure in [`TESTING.md`](TESTING.md).
 During setup, choose:
 
 - a label and exact coordinates for the usual launch location;
-- the DJI Mini 4 Pro preset or a custom profile;
+- a DJI preset or **Custom drone**;
 - Open-Meteo, MET Norway with Open-Meteo fallback, DMI HARMONIE with
   Open-Meteo fallback, or local weather inputs only.
+
+Use **Reconfigure** from the DroneMet entry menu to change the aircraft. When
+switching to a different DJI preset, leave **Use preset weather limits when
+changing drone** on to load its wind, gust, and temperature defaults. Turn it
+off to keep your previously saved values. Other limits and sensor settings are
+kept either way. To monitor two aircraft separately, add one DroneMet entry per
+aircraft and use distinct location labels, such as **Home Lito X1** and
+**Home Avata 2**.
 
 Open **Configure** afterward to select local entities, decide whether daylight,
 cloud clearance, Kp, or satellite count should affect the overall result, and
