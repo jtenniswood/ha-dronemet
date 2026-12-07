@@ -111,169 +111,168 @@ class DroneMetFlightCard extends HTMLElement {
       <style>
         :host {
           display: block;
-          color: var(--primary-text-color, #20252b);
+          color: var(--primary-text-color);
         }
         [hidden] { display: none !important; }
         ha-card {
           container-type: inline-size;
-          overflow: hidden;
-          --flight-color: var(--secondary-text-color, #54616c);
+          padding: var(--ha-space-4, 16px);
+          --current-icon-size: 48px;
+          --current-gap: var(--ha-space-4, 16px);
+          --flight-color: var(--secondary-text-color);
         }
-        ha-card[data-score="good"] { --flight-color: var(--success-color, #25874c); }
-        ha-card[data-score="caution"] { --flight-color: var(--warning-color, #a65d07); }
-        ha-card[data-score="bad"] { --flight-color: var(--error-color, #c23a33); }
+        ha-card[data-score="good"] {
+          --flight-color: var(--success-color, #25874c);
+        }
+        ha-card[data-score="caution"], .reading[data-score="caution"] {
+          --flight-color: var(--warning-color, #a65d07);
+        }
+        ha-card[data-score="bad"], .reading[data-score="bad"] {
+          --flight-color: var(--error-color, #c23a33);
+        }
         header {
-          padding: 17px 17px 15px;
-          background: linear-gradient(125deg, color-mix(in srgb, var(--flight-color) 13%, transparent), transparent 90%);
-        }
-        h2 {
-          margin: 0;
-          font-size: 15px;
-          font-weight: 600;
-          overflow-wrap: anywhere;
-        }
-        .profile, .summary, footer {
-          color: var(--secondary-text-color, #54616c);
-        }
-        .profile {
-          margin: 3px 0 0;
-          font-size: 12px;
-          overflow-wrap: anywhere;
-        }
-        .current {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 12px;
-          margin-top: 14px;
-        }
-        .verdict {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          min-width: 0;
-        }
-        .drone {
+          position: relative;
           display: grid;
-          place-items: center;
-          width: 56px;
-          height: 56px;
-          flex: 0 0 56px;
-          border-radius: 50%;
-          background: color-mix(in srgb, var(--flight-color) 15%, transparent);
+          grid-template-columns: var(--current-icon-size) minmax(0, 1fr) auto;
+          align-items: start;
+          column-gap: var(--current-gap);
+        }
+        .current-icon {
+          align-self: center;
+          --mdc-icon-size: var(--current-icon-size);
           color: var(--flight-color);
         }
-        .drone ha-icon { --mdc-icon-size: 32px; }
         .verdict-text {
-          font-size: clamp(18px, 5cqi, 25px);
-          line-height: 1.15;
-          font-weight: 650;
+          display: block;
+          font-size: clamp(18px, 4.8cqi, var(--ha-font-size-3xl, 24px));
+          line-height: var(--ha-line-height-condensed, 1.2);
+          font-weight: var(--ha-font-weight-normal, 400);
           overflow-wrap: anywhere;
+        }
+        h2, .profile {
+          margin: 0;
+          color: var(--secondary-text-color);
+          line-height: var(--ha-line-height-condensed, 1.2);
+          overflow-wrap: anywhere;
+        }
+        h2 {
+          margin-top: 2px;
+          font-size: var(--ha-font-size-m, 14px);
+          font-weight: var(--ha-font-weight-normal, 400);
+        }
+        .profile {
+          margin-top: 2px;
+          font-size: var(--ha-font-size-s, 12px);
         }
         .temperature {
-          font-size: clamp(18px, 6cqi, 28px);
-          line-height: 1.12;
-          font-weight: 350;
+          font-size: clamp(22px, 6.3cqi, var(--ha-font-size-3xl, 24px));
+          line-height: var(--ha-line-height-condensed, 1.2);
           font-variant-numeric: tabular-nums;
-          flex-shrink: 0;
+          white-space: nowrap;
+        }
+        .temperature-unit {
+          font-size: var(--ha-font-size-l, 16px);
+          vertical-align: top;
         }
         .summary {
-          margin: 10px 0 0;
-          font-size: 13px;
-          line-height: 1.45;
+          grid-column: 2 / -1;
+          margin: var(--ha-space-1, 4px) 0 0;
+          color: var(--secondary-text-color);
+          font-size: var(--ha-font-size-s, 12px);
+          line-height: 1.35;
           overflow-wrap: anywhere;
         }
-        .readings {
-          margin: 0;
-          padding: 12px 16px;
-          list-style: none;
-          border-top: 1px solid var(--divider-color, #e3e7eb);
-          display: grid;
-          grid-template-columns: repeat(3, minmax(0, 1fr));
-          gap: 14px 8px;
-        }
-        @container (max-width: 330px) {
-          .readings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-          .drone { width: 44px; height: 44px; flex-basis: 44px; }
-        }
-        .reading { min-width: 0; }
-        .reading-label, .reading-score {
-          display: flex;
-          align-items: center;
-          gap: 5px;
-          font-size: 12px;
-          line-height: 1.3;
-          color: var(--secondary-text-color, #54616c);
-        }
-        .reading-label ha-icon { --mdc-icon-size: 16px; }
-        .reading-value {
-          display: block;
-          margin-top: 3px;
-          font-size: 15px;
-          font-weight: 600;
-          line-height: 1.25;
-          font-variant-numeric: tabular-nums;
-          overflow-wrap: anywhere;
-        }
-        .reading-score { margin-top: 3px; }
-        .reading-score::before {
-          content: "";
-          flex: 0 0 6px;
-          height: 6px;
-          border-radius: 50%;
-          background: var(--reading-color, currentColor);
-        }
-        .reading[data-score="good"] { --reading-color: var(--success-color, #25874c); }
-        .reading[data-score="caution"] { --reading-color: var(--warning-color, #a65d07); }
-        .reading[data-score="bad"] { --reading-color: var(--error-color, #c23a33); }
-        footer {
-          display: flex;
-          align-items: center;
-          flex-wrap: wrap;
-          justify-content: space-between;
-          gap: 4px 12px;
-          padding: 3px 16px 10px;
-          font-size: 12px;
-        }
-        button {
+        .details {
+          position: absolute;
+          inset: 0;
           appearance: none;
           border: 0;
-          border-radius: 5px;
-          padding: 7px 0;
-          margin-inline-start: auto;
+          border-radius: var(--ha-card-border-radius, 12px);
           background: transparent;
-          color: var(--primary-text-color, #20252b);
-          font: inherit;
           cursor: pointer;
         }
-        button:hover { text-decoration: underline; }
-        button:focus-visible { outline: 2px solid var(--primary-color, #0889c3); outline-offset: 3px; }
+        .details:focus-visible {
+          outline: 2px solid var(--primary-color);
+          outline-offset: 4px;
+        }
+        .readings {
+          margin: var(--ha-space-4, 16px) 0 0;
+          padding: 0;
+          list-style: none;
+          display: grid;
+          grid-template-columns: repeat(6, minmax(0, 1fr));
+          gap: var(--ha-space-3, 12px) var(--ha-space-2, 8px);
+          text-align: center;
+        }
+        .reading {
+          display: grid;
+          justify-items: center;
+          align-content: start;
+          gap: var(--ha-space-1, 4px);
+          min-width: 0;
+          --flight-color: var(--secondary-text-color);
+          overflow-wrap: anywhere;
+        }
+        .reading-label, .reading-score {
+          color: var(--secondary-text-color);
+          font-size: var(--ha-font-size-s, 12px);
+          line-height: 1.2;
+        }
+        .reading-icon {
+          --mdc-icon-size: 30px;
+          color: var(--secondary-text-color);
+        }
+        .reading[data-score="caution"] .reading-icon,
+        .reading[data-score="bad"] .reading-icon { color: var(--flight-color); }
+        .reading-value {
+          font-size: var(--ha-font-size-m, 14px);
+          font-variant-numeric: tabular-nums;
+          line-height: 1.2;
+        }
+        footer {
+          margin-top: var(--ha-space-3, 12px);
+          color: var(--secondary-text-color);
+          font-size: var(--ha-font-size-s, 12px);
+          text-align: end;
+        }
+        @container (max-width: 440px) {
+          .readings { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        }
+        @container (max-width: 355px) {
+          header { --current-icon-size: 44px; --current-gap: var(--ha-space-3, 12px); }
+          .reading-icon { --mdc-icon-size: 26px; }
+        }
+        @container (max-width: 235px) {
+          header { --current-icon-size: 36px; --current-gap: var(--ha-space-2, 8px); }
+          .temperature { font-size: var(--ha-font-size-xl, 20px); }
+          .summary { grid-column: 1 / -1; }
+          .readings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
       </style>
       <ha-card>
         <header>
-          <h2></h2>
-          <p class="profile"></p>
-          <div class="current">
-            <div class="verdict">
-              <span class="drone" aria-hidden="true"><ha-icon icon="mdi:drone"></ha-icon></span>
-              <strong class="verdict-text" aria-live="polite"></strong>
-            </div>
-            <span class="temperature"></span>
+          <ha-icon class="current-icon" icon="mdi:quadcopter" aria-hidden="true"></ha-icon>
+          <div>
+            <strong class="verdict-text" aria-live="polite"></strong>
+            <h2></h2>
+            <p class="profile"></p>
+          </div>
+          <div class="temperature">
+            <span class="temperature-value"></span><span class="temperature-unit"></span>
           </div>
           <p class="summary"></p>
+          <button class="details" type="button" aria-label="View details" title="View flight conditions details"></button>
         </header>
         <ul class="readings" aria-label="Flight readings">
           ${CONDITIONS.filter(({ key }) => key !== "temperature").map(({ key, label, icon }) => `
             <li class="reading" data-condition="${key}" hidden>
-              <span class="reading-label"><ha-icon icon="mdi:${icon}" aria-hidden="true"></ha-icon>${label}</span>
-              <strong class="reading-value"></strong>
+              <span class="reading-label">${label}</span>
+              <ha-icon class="reading-icon" icon="mdi:${icon}" aria-hidden="true"></ha-icon>
+              <span class="reading-value"></span>
               <span class="reading-score"></span>
             </li>`).join("")}
         </ul>
-        <footer>
-          <span class="updated"></span>
-          <button type="button">View details</button>
-        </footer>
+        <footer><time class="updated"></time></footer>
       </ha-card>`;
     this.shadowRoot.querySelector("button").addEventListener("click", () => {
       this.dispatchEvent(new CustomEvent("hass-more-info", {
@@ -304,7 +303,7 @@ class DroneMetFlightCard extends HTMLElement {
   }
 
   getCardSize() {
-    return 5;
+    return 4;
   }
 
   getGridOptions() {
@@ -361,9 +360,17 @@ class DroneMetFlightCard extends HTMLElement {
     if (verdict.textContent !== VERDICTS[score].title) {
       verdict.textContent = VERDICTS[score].title;
     }
-    const temperature = root.querySelector(".temperature");
-    temperature.textContent = formatReading(hass, hass.states[deviceEntities.get("temperature")]);
-    temperature.hidden = !temperature.textContent;
+    const temperatureSensor = hass.states[deviceEntities.get("temperature")];
+    const temperature = formatReading(hass, temperatureSensor);
+    const parts = temperature ? hass.formatEntityStateToParts(temperatureSensor) : [];
+    const unitIndex = parts.findIndex(({ type }) => type === "unit");
+    root.querySelector(".temperature").hidden = !temperature;
+    root.querySelector(".temperature-value").textContent = unitIndex < 0
+      ? temperature
+      : parts.slice(0, unitIndex).map(({ value }) => value).join("");
+    root.querySelector(".temperature-unit").textContent = unitIndex < 0
+      ? ""
+      : parts.slice(unitIndex).map(({ value }) => value).join("");
     root.querySelector(".summary").textContent = summary;
     root.querySelector(".readings").hidden = !conditions.length;
     const byKey = new Map(conditions.map((condition) => [condition.key, condition]));
@@ -374,9 +381,11 @@ class DroneMetFlightCard extends HTMLElement {
         tile.dataset.score = condition.score;
         tile.querySelector(".reading-value").textContent = condition.reading;
         const label = SCORE_LABELS[condition.score];
-        tile.querySelector(".reading-score").textContent = condition.advisory
+        const status = tile.querySelector(".reading-score");
+        status.textContent = condition.advisory
           ? (condition.score === "good" ? "Advisory" : "Advisory · " + label)
           : label;
+        status.hidden = condition.score === "good" && !condition.advisory;
       }
     }
 
@@ -392,9 +401,9 @@ class DroneMetFlightCard extends HTMLElement {
         timeZone: hass.locale?.time_zone === "server" ? hass.config?.time_zone : undefined,
       },
     ).format(timestamp);
-    updated.hidden = !updated.textContent;
+    updated.dateTime = Number.isNaN(timestamp) ? "" : new Date(timestamp).toISOString();
+    root.querySelector("footer").hidden = !updated.textContent;
     root.querySelector("button").hidden = !overall;
-    root.querySelector("footer").hidden = !overall && !updated.textContent;
   }
 }
 

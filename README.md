@@ -200,7 +200,7 @@ and satellite count appear as advisories when configured that way.
 
 You can also add it as a manual card using the
 [`examples/flight-card.yaml`](examples/flight-card.yaml) configuration.
-Use **View details** to open the underlying Flight conditions sensor.
+Tap the flight verdict to open the underlying Flight conditions sensor.
 
 To try the card with an existing DroneMet beta 7 installation, copy
 [`dronemet-card.js`](custom_components/drone_met/frontend/dronemet-card.js)
