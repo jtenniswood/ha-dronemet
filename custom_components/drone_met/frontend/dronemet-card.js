@@ -8,6 +8,13 @@ const VERDICTS = {
   unknown: { title: "Conditions unknown", summary: "DroneMet needs more data to assess this flight." },
 };
 
+const FORECAST_VERDICTS = {
+  good: { label: "Good", icon: "check-circle-outline" },
+  caution: { label: "Caution", icon: "alert-outline" },
+  bad: { label: "Poor", icon: "close-circle-outline" },
+  unknown: { label: "Unknown", icon: "help-circle-outline" },
+};
+
 const SEVERITY = { bad: 0, caution: 1, unknown: 2 };
 
 const SCORE_LABELS = {
@@ -28,6 +35,90 @@ const CONDITIONS = [
   { key: "kp_index", condition: "kp", raw: "kp_index", label: "Kp index", icon: "magnet", optional: true },
   { key: "satellites", raw: "satellite_count", label: "Satellites", icon: "satellite-variant", optional: true },
 ];
+
+const CURRENT = `
+  <ha-icon class="current-icon" aria-hidden="true"></ha-icon>
+  <div class="state">
+    <strong class="verdict-text" aria-live="polite"></strong>
+    <div class="subtitle"></div>
+  </div>
+  <div class="temperature">
+    <span class="temperature-value"></span><span class="temperature-unit"></span>
+    <div class="temperature-note"></div>
+  </div>
+`;
+
+function readingMarkup({ key, label, icon }, detailed) {
+  const iconMarkup = `<ha-icon class="reading-icon" icon="mdi:${icon}" aria-hidden="true"></ha-icon>`;
+  const labelMarkup = `<span class="reading-label">${label}</span>`;
+  return `<li class="reading" data-condition="${key}" hidden>
+    ${detailed ? iconMarkup + labelMarkup : labelMarkup + iconMarkup}
+    <span class="reading-value"></span>
+    <span class="reading-score"></span>
+  </li>`;
+}
+
+function formatDateTime(hass, options) {
+  const format = hass.locale?.time_format;
+  return new Intl.DateTimeFormat(hass.locale?.language || hass.language || undefined, {
+    hour12: format === "am_pm" || format === "24" ? format === "am_pm" : undefined,
+    timeZone: hass.locale?.time_zone === "server" ? hass.config?.time_zone : undefined,
+    ...options,
+  });
+}
+
+function readForecast(state) {
+  const hourly = state?.attributes.hourly;
+  if (!state || ["unknown", "unavailable"].includes(state.state) || !Array.isArray(hourly)) {
+    return [];
+  }
+
+  const now = Date.now();
+  return hourly
+    .map(({ start, condition }) => ({ start: Date.parse(start), score: scoreOf(condition) }))
+    .filter(({ start }) => start >= now)
+    .sort((left, right) => left.start - right.start);
+}
+
+function renderForecast(hass, list, forecast, showDay = false) {
+  const timeFormat = formatDateTime(hass, { hour: "numeric", minute: "2-digit" });
+  const dayFormat = formatDateTime(hass, { weekday: "short" });
+  const dateFormat = formatDateTime(hass, { dateStyle: "full", timeStyle: "short" });
+  const signature = JSON.stringify([timeFormat.resolvedOptions(), forecast]);
+  if (list.dataset.forecast === signature) {
+    return;
+  }
+  list.dataset.forecast = signature;
+  const items = forecast.map(({ start, score }) => {
+    const { label, icon } = FORECAST_VERDICTS[score];
+    const item = document.createElement("li");
+    item.className = "reading";
+    item.dataset.score = score;
+
+    const time = document.createElement("time");
+    time.className = "reading-label";
+    time.dateTime = new Date(start).toISOString();
+    const clock = timeFormat.format(start);
+    time.textContent = showDay ? dayFormat.format(start) + " " + clock : clock;
+    const fullDate = dateFormat.format(start);
+    time.setAttribute("aria-label", fullDate);
+    item.title = fullDate;
+
+    const glyph = document.createElement("ha-icon");
+    glyph.className = "reading-icon";
+    glyph.setAttribute("icon", "mdi:" + icon);
+    glyph.setAttribute("aria-hidden", "true");
+
+    const value = document.createElement("span");
+    value.className = "reading-value";
+    value.textContent = label;
+
+    item.append(time, glyph, value);
+    return item;
+  });
+  list.replaceChildren(...items);
+  list.hidden = !items.length;
+}
 
 function flightEntities(hass) {
   return Object.values(hass?.entities ?? {}).filter(
@@ -117,71 +208,50 @@ class DroneMetFlightCard extends HTMLElement {
         ha-card {
           container-type: inline-size;
           padding: var(--ha-space-4, 16px);
-          --current-icon-size: 48px;
-          --current-gap: var(--ha-space-4, 16px);
-          --flight-color: var(--secondary-text-color);
         }
-        ha-card[data-score="good"] {
-          --flight-color: var(--success-color, #25874c);
-        }
-        ha-card[data-score="caution"], .reading[data-score="caution"] {
-          --flight-color: var(--warning-color, #a65d07);
-        }
-        ha-card[data-score="bad"], .reading[data-score="bad"] {
-          --flight-color: var(--error-color, #c23a33);
-        }
-        header {
+        [data-score="good"] { --flight-color: var(--success-color); }
+        [data-score="caution"] { --flight-color: var(--warning-color); }
+        [data-score="bad"] { --flight-color: var(--error-color); }
+        [data-score="unknown"] { --flight-color: var(--secondary-text-color); }
+        .current {
           position: relative;
           display: grid;
-          grid-template-columns: var(--current-icon-size) minmax(0, 1fr) auto;
-          align-items: start;
-          column-gap: var(--current-gap);
+          grid-template-columns: var(--flight-icon-size, 52px) minmax(0, 1fr) auto;
+          align-items: center;
+          column-gap: var(--ha-space-4, 16px);
         }
         .current-icon {
-          align-self: center;
-          --mdc-icon-size: var(--current-icon-size);
+          --mdc-icon-size: var(--flight-icon-size, 52px);
           color: var(--flight-color);
         }
-        .verdict-text {
+        .verdict-text, .temperature {
           display: block;
-          font-size: clamp(18px, 4.8cqi, var(--ha-font-size-3xl, 24px));
+          font-size: var(--ha-font-size-3xl, 24px);
           line-height: var(--ha-line-height-condensed, 1.2);
           font-weight: var(--ha-font-weight-normal, 400);
-          overflow-wrap: anywhere;
         }
-        h2, .profile {
-          margin: 0;
+        .verdict-text, .subtitle, .temperature-note { overflow-wrap: anywhere; }
+        .subtitle, .temperature-note {
           color: var(--secondary-text-color);
-          line-height: var(--ha-line-height-condensed, 1.2);
-          overflow-wrap: anywhere;
-        }
-        h2 {
-          margin-top: 2px;
           font-size: var(--ha-font-size-m, 14px);
-          font-weight: var(--ha-font-weight-normal, 400);
-        }
-        .profile {
-          margin-top: 2px;
-          font-size: var(--ha-font-size-s, 12px);
+          line-height: var(--ha-line-height-condensed, 1.2);
         }
         .temperature {
-          font-size: clamp(22px, 6.3cqi, var(--ha-font-size-3xl, 24px));
-          line-height: var(--ha-line-height-condensed, 1.2);
+          text-align: end;
           font-variant-numeric: tabular-nums;
-          white-space: nowrap;
         }
+        .temperature-value, .temperature-unit { white-space: nowrap; }
         .temperature-unit {
           font-size: var(--ha-font-size-l, 16px);
           vertical-align: top;
         }
-        .summary {
-          grid-column: 2 / -1;
-          margin: var(--ha-space-1, 4px) 0 0;
+        .temperature-note { max-inline-size: 14ch; }
+        .summary, .profile {
           color: var(--secondary-text-color);
           font-size: var(--ha-font-size-s, 12px);
-          line-height: 1.35;
           overflow-wrap: anywhere;
         }
+        ha-card .summary { margin: var(--ha-space-2, 8px) 0 0; }
         .details {
           position: absolute;
           inset: 0;
@@ -193,93 +263,153 @@ class DroneMetFlightCard extends HTMLElement {
         }
         .details:focus-visible {
           outline: 2px solid var(--primary-color);
-          outline-offset: 4px;
+          outline-offset: var(--ha-space-1, 4px);
         }
-        .readings {
+        .strip {
           margin: var(--ha-space-4, 16px) 0 0;
           padding: 0;
           list-style: none;
           display: grid;
-          grid-template-columns: repeat(6, minmax(0, 1fr));
-          gap: var(--ha-space-3, 12px) var(--ha-space-2, 8px);
+          grid-auto-columns: minmax(55px, 1fr);
+          grid-auto-flow: column;
+          gap: var(--ha-space-1, 4px);
+          overflow-x: auto;
+          overscroll-behavior-inline: contain;
+          scrollbar-width: thin;
           text-align: center;
         }
-        .reading {
+        .strip .reading {
           display: grid;
-          justify-items: center;
+          grid-template-rows: auto 38px auto;
           align-content: start;
+          align-items: center;
+          justify-items: center;
           gap: var(--ha-space-1, 4px);
-          min-width: 0;
-          --flight-color: var(--secondary-text-color);
-          overflow-wrap: anywhere;
+          padding-block: var(--ha-space-1, 4px);
         }
-        .reading-label, .reading-score {
+        .strip .reading-label, .reading-score {
           color: var(--secondary-text-color);
           font-size: var(--ha-font-size-s, 12px);
-          line-height: 1.2;
+          line-height: var(--ha-line-height-condensed, 1.2);
         }
-        .reading-icon {
-          --mdc-icon-size: 30px;
-          color: var(--secondary-text-color);
-        }
-        .reading[data-score="caution"] .reading-icon,
-        .reading[data-score="bad"] .reading-icon { color: var(--flight-color); }
-        .reading-value {
+        .strip .reading-value {
           font-size: var(--ha-font-size-m, 14px);
           font-variant-numeric: tabular-nums;
-          line-height: 1.2;
+          line-height: var(--ha-line-height-condensed, 1.2);
         }
-        footer {
-          margin-top: var(--ha-space-3, 12px);
-          color: var(--secondary-text-color);
-          font-size: var(--ha-font-size-s, 12px);
+        .strip .reading-icon {
+          --mdc-icon-size: 28px;
+          color: var(--state-icon-color, var(--secondary-text-color));
+        }
+        .strip [data-score="caution"] .reading-icon,
+        .strip [data-score="bad"] .reading-icon,
+        .strip.forecast .reading-icon { color: var(--flight-color); }
+        .dialog-content {
+          --flight-icon-size: 64px;
+          container-type: inline-size;
+          padding-block: var(--ha-space-4, 16px);
+          min-inline-size: 0;
+        }
+        .dialog-content .summary { margin: var(--ha-space-2, 8px) 0 0; }
+        .profile { margin-block: var(--ha-space-1, 4px) 0; }
+        .condition-list {
+          display: grid;
+          gap: var(--ha-space-2, 8px);
+          margin: var(--ha-space-5, 20px) 0 0;
+          padding: 0;
+          list-style: none;
+        }
+        .condition-list .reading {
+          display: grid;
+          grid-template-columns: 24px minmax(0, 1fr) auto;
+          align-items: center;
+          column-gap: var(--ha-space-4, 16px);
+          min-block-size: 26px;
+          font-size: var(--ha-font-size-m, 14px);
+        }
+        .condition-list .reading-icon {
+          color: var(--state-icon-color, var(--primary-color));
+        }
+        .condition-list .reading-value {
+          grid-column: 3;
           text-align: end;
+          font-variant-numeric: tabular-nums;
         }
-        @container (max-width: 440px) {
-          .readings { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .condition-list .reading-score { grid-column: 2 / -1; }
+        .outlook h3 {
+          margin: var(--ha-space-5, 20px) 0 0;
+          font-size: var(--ha-font-size-l, 16px);
+          font-weight: var(--ha-font-weight-normal, 400);
         }
-        @container (max-width: 355px) {
-          header { --current-icon-size: 44px; --current-gap: var(--ha-space-3, 12px); }
-          .reading-icon { --mdc-icon-size: 26px; }
+        .outlook .strip {
+          grid-auto-columns: minmax(82px, 1fr);
+          margin-top: var(--ha-space-2, 8px);
+        }
+        @container (max-width: 350px) {
+          .current {
+            --flight-icon-size: 40px;
+            column-gap: var(--ha-space-3, 12px);
+          }
+          .verdict-text, .temperature { font-size: var(--ha-font-size-xl, 20px); }
+          .readings .reading-value { font-size: var(--ha-font-size-s, 12px); }
         }
         @container (max-width: 235px) {
-          header { --current-icon-size: 36px; --current-gap: var(--ha-space-2, 8px); }
-          .temperature { font-size: var(--ha-font-size-xl, 20px); }
-          .summary { grid-column: 1 / -1; }
-          .readings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          .current {
+            --flight-icon-size: 32px;
+            column-gap: var(--ha-space-2, 8px);
+          }
         }
       </style>
       <ha-card>
-        <header>
-          <ha-icon class="current-icon" icon="mdi:quadcopter" aria-hidden="true"></ha-icon>
-          <div>
-            <strong class="verdict-text" aria-live="polite"></strong>
-            <h2></h2>
-            <p class="profile"></p>
-          </div>
-          <div class="temperature">
-            <span class="temperature-value"></span><span class="temperature-unit"></span>
-          </div>
-          <p class="summary"></p>
-          <button class="details" type="button" aria-label="View details" title="View flight conditions details"></button>
+        <header class="current">
+          ${CURRENT}
+          <button class="details" type="button" aria-label="View flight details" aria-haspopup="dialog"></button>
         </header>
-        <ul class="readings" aria-label="Flight readings">
-          ${CONDITIONS.filter(({ key }) => key !== "temperature").map(({ key, label, icon }) => `
-            <li class="reading" data-condition="${key}" hidden>
-              <span class="reading-label">${label}</span>
-              <ha-icon class="reading-icon" icon="mdi:${icon}" aria-hidden="true"></ha-icon>
-              <span class="reading-value"></span>
-              <span class="reading-score"></span>
-            </li>`).join("")}
+        <p class="summary" hidden></p>
+        <ul class="strip readings" aria-label="Current flight readings" tabindex="0">
+          ${CONDITIONS.filter(({ key, optional }) => key !== "temperature" && !optional)
+            .map((definition) => readingMarkup(definition, false)).join("")}
         </ul>
-        <footer><time class="updated"></time></footer>
-      </ha-card>`;
-    this.shadowRoot.querySelector("button").addEventListener("click", () => {
-      this.dispatchEvent(new CustomEvent("hass-more-info", {
-        detail: { entityId: this._config.entity },
-        bubbles: true,
-        composed: true,
-      }));
+        <ul class="strip forecast" aria-label="Upcoming flight conditions" tabindex="0" hidden></ul>
+      </ha-card>
+      <ha-dialog width="medium">
+        <ha-icon-button class="entity-details" slot="headerActionItems" label="View Home Assistant entity">
+          <ha-icon icon="mdi:chart-box-outline" aria-hidden="true"></ha-icon>
+        </ha-icon-button>
+        <div class="dialog-content">
+          <header class="current">${CURRENT}</header>
+          <p class="profile"></p>
+          <p class="summary"></p>
+          <ul class="condition-list" aria-label="Current flight conditions">
+            ${CONDITIONS.map((definition) => readingMarkup(definition, true)).join("")}
+          </ul>
+          <section class="outlook" hidden>
+            <h3>Hourly flight outlook</h3>
+            <ul class="strip forecast" aria-label="Hourly flight outlook" tabindex="0"></ul>
+          </section>
+        </div>
+      </ha-dialog>`;
+
+    const root = this.shadowRoot;
+    const dialog = root.querySelector("ha-dialog");
+    const trigger = root.querySelector(".details");
+    trigger.addEventListener("click", () => {
+      this._render();
+      dialog.open = true;
+    });
+    dialog.addEventListener("closed", () => {
+      dialog.open = false;
+      trigger.focus();
+    });
+    root.querySelector(".entity-details").addEventListener("click", () => {
+      dialog.addEventListener("closed", () => {
+        this.dispatchEvent(new CustomEvent("hass-more-info", {
+          detail: { entityId: this._config.entity },
+          bubbles: true,
+          composed: true,
+        }));
+      }, { once: true });
+      dialog.open = false;
     });
   }
 
@@ -350,31 +480,62 @@ class DroneMetFlightCard extends HTMLElement {
     }
 
     const root = this.shadowRoot;
-    root.querySelector("ha-card").dataset.score = score;
-    root.querySelector("h2").textContent =
-      this._config.name || device?.name_by_user || device?.name || "Drone flight conditions";
-    const profile = root.querySelector(".profile");
-    profile.textContent = device?.model?.replace(/^Flight conditions for /, "") ?? "";
-    profile.hidden = !profile.textContent;
-    const verdict = root.querySelector(".verdict-text");
-    if (verdict.textContent !== VERDICTS[score].title) {
-      verdict.textContent = VERDICTS[score].title;
-    }
+    const name = this._config.name || device?.name_by_user
+      || device?.name?.replace(/^DroneMet — /, "") || "DroneMet";
+    const profile = device?.model?.replace(/^Flight conditions for /, "") ?? "";
+    const card = root.querySelector("ha-card");
+    const dialog = root.querySelector("ha-dialog");
+    const content = root.querySelector(".dialog-content");
+    const trigger = root.querySelector(".details");
+    trigger.hidden = !overall;
+    dialog.headerTitle = name;
+    root.querySelector(".entity-details").hidden = !overall;
+
     const temperatureSensor = hass.states[deviceEntities.get("temperature")];
     const temperature = formatReading(hass, temperatureSensor);
     const parts = temperature ? hass.formatEntityStateToParts(temperatureSensor) : [];
     const unitIndex = parts.findIndex(({ type }) => type === "unit");
-    root.querySelector(".temperature").hidden = !temperature;
-    root.querySelector(".temperature-value").textContent = unitIndex < 0
+    const temperatureValue = unitIndex < 0
       ? temperature
       : parts.slice(0, unitIndex).map(({ value }) => value).join("");
-    root.querySelector(".temperature-unit").textContent = unitIndex < 0
+    const temperatureUnit = unitIndex < 0
       ? ""
       : parts.slice(unitIndex).map(({ value }) => value).join("");
-    root.querySelector(".summary").textContent = summary;
-    root.querySelector(".readings").hidden = !conditions.length;
+    const leadingIssue = score !== "good" ? limiting[0] : undefined;
+    const icon = leadingIssue?.icon ?? (score === "unknown" ? "help-circle-outline" : "quadcopter");
+    for (const surface of [card, content]) {
+      const hero = surface.querySelector(".current");
+      hero.dataset.score = score;
+      hero.querySelector(".current-icon").setAttribute("icon", "mdi:" + icon);
+      const verdict = hero.querySelector(".verdict-text");
+      if (verdict.textContent !== VERDICTS[score].title) {
+        verdict.textContent = VERDICTS[score].title;
+      }
+      hero.querySelector(".temperature").hidden = !temperature;
+      hero.querySelector(".temperature-value").textContent = temperatureValue;
+      hero.querySelector(".temperature-unit").textContent = temperatureUnit;
+    }
+
+    card.querySelector(".subtitle").textContent = name;
+    const advisory = conditions.find(({ advisory, score }) =>
+      advisory && (score === "caution" || score === "bad"));
+    card.querySelector(".temperature-note").textContent = leadingIssue?.label
+      ?? (advisory ? advisory.label + " advisory" : "");
+    card.querySelector(".summary").textContent = summary;
+    card.querySelector(".summary").hidden = Boolean(temperature && leadingIssue) || score === "good";
+
+    const stamp = Date.parse(current ? overall.attributes.retrieved_at : "");
+    content.querySelector(".subtitle").textContent = Number.isFinite(stamp)
+      ? "Updated " + formatDateTime(hass, {
+        month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+      }).format(stamp)
+      : "";
+    content.querySelector(".profile").textContent = profile;
+    content.querySelector(".profile").hidden = !profile;
+    content.querySelector(".summary").textContent = summary;
+
     const byKey = new Map(conditions.map((condition) => [condition.key, condition]));
-    for (const tile of root.querySelectorAll(".reading")) {
+    for (const tile of root.querySelectorAll("[data-condition]")) {
       const condition = byKey.get(tile.dataset.condition);
       tile.hidden = !condition;
       if (condition) {
@@ -389,21 +550,12 @@ class DroneMetFlightCard extends HTMLElement {
       }
     }
 
-    const timestamp = Date.parse(current ? overall.attributes.retrieved_at : "");
-    const updated = root.querySelector(".updated");
-    updated.textContent = Number.isNaN(timestamp) ? "" : "Data refreshed " + new Intl.DateTimeFormat(
-      hass.locale?.language || hass.language || undefined,
-      {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-        timeZone: hass.locale?.time_zone === "server" ? hass.config?.time_zone : undefined,
-      },
-    ).format(timestamp);
-    updated.dateTime = Number.isNaN(timestamp) ? "" : new Date(timestamp).toISOString();
-    root.querySelector("footer").hidden = !updated.textContent;
-    root.querySelector("button").hidden = !overall;
+    const forecast = current ? readForecast(hass.states[deviceEntities.get("flight_forecast")]) : [];
+    card.querySelector(".readings").hidden = !conditions.length || !!forecast.length;
+    content.querySelector(".condition-list").hidden = !conditions.length;
+    content.querySelector(".outlook").hidden = !forecast.length;
+    renderForecast(hass, card.querySelector(".forecast"), forecast.slice(0, 5));
+    renderForecast(hass, content.querySelector(".forecast"), forecast, true);
   }
 }
 

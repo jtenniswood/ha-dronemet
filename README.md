@@ -200,7 +200,11 @@ and satellite count appear as advisories when configured that way.
 
 You can also add it as a manual card using the
 [`examples/flight-card.yaml`](examples/flight-card.yaml) configuration.
-Tap the flight verdict to open the underlying Flight conditions sensor.
+Tap the flight verdict for the full conditions list, including advisory
+readings. Use the entity button in the expanded view to open the underlying
+Home Assistant sensor. If your DroneMet location has a Flight Forecast sensor,
+the card shows the next five hours and the expanded view shows the hourly
+outlook. Otherwise, the card shows the current core readings.
 
 To try the card with an existing DroneMet beta 7 installation, copy
 [`dronemet-card.js`](custom_components/drone_met/frontend/dronemet-card.js)
