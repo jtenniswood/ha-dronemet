@@ -20,6 +20,7 @@ from homeassistant.const import (
     UnitOfPrecipitationDepth,
     UnitOfSpeed,
     UnitOfTemperature,
+    UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
@@ -42,13 +43,17 @@ from .const import (
     CONF_LOCAL_CLOUD_BASE_ENTITY,
     CONF_LOCAL_SATELLITE_ENTITY,
     CONF_SATELLITES_REQUIRED,
+    CONF_WEATHER_ENTITY,
     CONF_WEATHER_PROVIDER,
     CORE_CONDITIONS,
     DEFAULT_CLOUD_CLEARANCE_REQUIRED,
     DEFAULT_DAYLIGHT_REQUIRED,
     DEFAULT_KP_REQUIRED,
+    DEFAULT_PROVIDER,
     DEFAULT_SATELLITES_REQUIRED,
     PROVIDER_DMI,
+    PROVIDER_NONE,
+    SCORE_GOOD,
     SCORE_OPTIONS,
     SCORE_UNKNOWN,
 )
@@ -344,6 +349,12 @@ async def async_setup_entry(
             if description.key != "cloud_base" or cloud_clearance_enabled
         ),
     ]
+    if (
+        coordinator.config.get(CONF_WEATHER_ENTITY)
+        or coordinator.config.get(CONF_WEATHER_PROVIDER, DEFAULT_PROVIDER)
+        != PROVIDER_NONE
+    ):
+        entities.append(FlightForecastSensor(coordinator, entry))
     async_add_entities(entities)
 
 
@@ -372,6 +383,48 @@ class FlightConditionsSensor(DroneMetEntity, SensorEntity):
             "provider_observed_at": data.provider_observed_at,
             "retrieved_at": data.retrieved_at,
             "data_errors": data.errors or None,
+        }
+
+
+class FlightForecastSensor(DroneMetEntity, SensorEntity):
+    """Count forecast hours with good flight weather and expose hourly scores."""
+
+    _attr_translation_key = "flight_forecast"
+    _attr_icon = "mdi:calendar-clock"
+    _attr_native_unit_of_measurement = UnitOfTime.HOURS
+    _unrecorded_attributes = frozenset({"hourly"})
+
+    def __init__(self, coordinator, entry: DroneMetConfigEntry) -> None:
+        super().__init__(coordinator, entry, "flight_forecast")
+
+    @property
+    def native_value(self) -> int | None:
+        forecast = self.coordinator.data.forecast
+        if not forecast:
+            return None
+        return sum(hour.condition == SCORE_GOOD for hour in forecast)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        forecast = self.coordinator.data.forecast
+        return {
+            "retrieved_at": self.coordinator.data.retrieved_at,
+            "next_good_hour": next(
+                (
+                    hour.start.isoformat()
+                    for hour in forecast
+                    if hour.condition == SCORE_GOOD
+                ),
+                None,
+            ),
+            "hourly": [
+                {
+                    "start": hour.start.isoformat(),
+                    "condition": hour.condition,
+                    "issues": dict(hour.issues),
+                }
+                for hour in forecast
+            ],
         }
 
 

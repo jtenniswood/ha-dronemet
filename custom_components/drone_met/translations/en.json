@@ -62,9 +62,9 @@
     "step": {
       "init": {
         "title": "Local inputs and flight policy",
-        "description": "Configured local entities override provider data. Leave an entity empty to use the selected provider. Kp, cloud clearance, and satellite count are advisory unless marked required.",
+        "description": "Choose a Home Assistant weather entity for this flight location. If it supplies an hourly forecast, DroneMet uses it for planning. Local sensors override provider data for current conditions. Kp, cloud clearance, and satellite count are advisory unless marked required.",
         "data": {
-          "weather_entity": "Local weather entity",
+          "weather_entity": "Home Assistant weather entity",
           "local_wind_entity": "Local wind speed sensor",
           "local_gust_entity": "Local gust speed sensor",
           "local_precipitation_entity": "Current rain or precipitation sensor",
@@ -124,6 +124,9 @@
       "flight_conditions": {
         "name": "Flight conditions",
         "state": {"good": "Good", "caution": "Caution", "bad": "Bad"}
+      },
+      "flight_forecast": {
+        "name": "Forecast good weather hours"
       },
       "condition_wind": {
         "name": "Wind condition",

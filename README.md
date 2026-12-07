@@ -86,6 +86,43 @@ when a level above the ceiling is excluded from scoring. This is deliberately
 more conservative than surface wind alone, but it is still model data rather
 than an observation at the exact flight height.
 
+## Three-day flight weather forecast
+
+The **Forecast good weather hours** sensor counts the hourly forecasts rated
+good over the next 72 hours. It appears when you select a cloud provider or a
+Home Assistant weather entity. Add the forecast card from the example dashboard
+to see every available hour in your Home Assistant time zone.
+
+[Example dashboard](examples/dashboard.yaml)
+
+To reuse an existing weather integration, open **Settings → Devices & services
+→ DroneMet → Configure** and select it under **Home Assistant weather entity**.
+Choose the entity for your flight location. If it offers an hourly forecast,
+DroneMet uses those readings and fills missing values at matching times or
+missing hours from the selected provider. For wind, DroneMet uses the strongest
+available forecast at or below your planned flight ceiling, including the
+Home Assistant wind reading when available.
+
+Choose **Local Home Assistant inputs only** as the weather provider if you want
+DroneMet to rely on the selected weather entity for all forecast data. That
+entity may use its own cloud service. Planning uses hourly forecasts, and
+individual live sensors feed current conditions. A provider that omits
+required fields such as visibility may leave some or all hours unscored
+in local-only mode.
+
+Each score uses your configured wind, gust, temperature, visibility and
+precipitation thresholds. Daylight uses the estimated light for the forecast
+time and location. Daylight and cloud clearance affect the score when marked
+required. Observed Kp and satellite counts remain on the current-conditions
+entities.
+
+The sensor attributes provide the next good hour, the last retrieval time and
+the available hourly results. If fewer than 72 forecasts are available, only
+the returned hours are shown. Missing required inputs cannot produce a good
+score. A count of zero means the forecast has no good hours. With no forecast
+data, the sensor is unknown. Use the live conditions and check the location
+again before flying.
+
 ## Data precedence
 
 Each field is merged independently:
@@ -166,6 +203,8 @@ applies to weather; NOAA remains the independent space-weather source.
 - `sensor.*_flight_conditions`: `good`, `caution`, `bad`, or unavailable.
 - `binary_sensor.*_flight_conditions_problem`: `off` only when all required
   conditions are good; `on` when at least one is caution/bad.
+- **Forecast good weather hours** counts the good hours from the selected
+  Home Assistant weather entity or cloud provider and includes hourly scores.
 - One condition sensor and one raw-value sensor for each input.
 - Raw total-cloud, low-cloud, and cloud-base entities plus a
   disabled-by-default fog-cover entity. Cloud clearance is advisory unless

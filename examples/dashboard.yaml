@@ -75,3 +75,19 @@ cards:
         min: 0
         max: 9
         severity: {green: 0, yellow: 5, red: 7}
+  - type: markdown
+    title: DroneMet — next 72 hours
+    content: |
+      {% set forecast = 'sensor.dronemet_home_forecast_good_weather_hours' -%}
+      {% set hours = state_attr(forecast, 'hourly') or [] -%}
+      {% if hours and has_value(forecast) %}
+      **{{ states(forecast) }} good weather hours** across {{ hours | count }} forecast hours.
+
+      | Local time | Flight weather | Conditions outside good limits or missing |
+      | --- | --- | --- |
+      {% for hour in hours -%}
+      | {{ as_local(as_datetime(hour.start)).strftime('%a %d %b %H:%M %Z') }} | {{ hour.condition | title }} | {% for key, value in hour.issues.items() %}{{ key | replace('_', ' ') }} ({{ value }}){{ ', ' if not loop.last }}{% else %}—{% endfor %} |
+      {% endfor %}
+      {% else %}
+      Flight weather forecast unavailable.
+      {% endif %}

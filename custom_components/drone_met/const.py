@@ -9,6 +9,7 @@ NAME = "DroneMet"
 
 PLATFORMS = (Platform.SENSOR, Platform.BINARY_SENSOR)
 UPDATE_INTERVAL = timedelta(minutes=15)
+FORECAST_HOURS = 72
 DERIVED_UPDATE_INTERVAL = timedelta(minutes=1)
 
 # Config entry data
