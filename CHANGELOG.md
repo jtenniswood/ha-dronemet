@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Refresh the DroneMet logo in Home Assistant and show it in the README.
+- Show the existing DroneMet logo in the README.
 - Add a My Home Assistant button that opens DroneMet in the Marketplace or HACS.
 
 ## 0.2.0-beta.7
