@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -12,10 +12,30 @@ from typing import Any
 import aiohttp
 from astral import Observer
 from astral.sun import elevation as astral_elevation
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.components.weather import (
+    DOMAIN as WEATHER_DOMAIN,
+)
+from homeassistant.components.weather import (
+    SERVICE_GET_FORECASTS,
+    WeatherEntityFeature,
+)
+from homeassistant.const import (
+    ATTR_SUPPORTED_FEATURES,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+    UnitOfLength,
+    UnitOfSpeed,
+    UnitOfTemperature,
+)
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.util.unit_conversion import (
+    DistanceConverter,
+    SpeedConverter,
+    TemperatureConverter,
+)
 
 from .const import (
     CONDITION_CLOUD_CLEARANCE,
@@ -84,6 +104,44 @@ _OPENMETEO_INTERVAL_FIELDS = (
     "precipitation",
     "precipitation_probability",
     "weather_code",
+)
+
+_WEATHER_ENTITY_FORECAST_UNITS = (
+    (
+        "wind_speed",
+        "wind_speed",
+        "wind_speed_unit",
+        SpeedConverter,
+        UnitOfSpeed.METERS_PER_SECOND,
+    ),
+    (
+        "gust_speed",
+        "wind_gust_speed",
+        "wind_speed_unit",
+        SpeedConverter,
+        UnitOfSpeed.METERS_PER_SECOND,
+    ),
+    (
+        "temperature",
+        "temperature",
+        "temperature_unit",
+        TemperatureConverter,
+        UnitOfTemperature.CELSIUS,
+    ),
+    (
+        "visibility",
+        "visibility",
+        "visibility_unit",
+        DistanceConverter,
+        UnitOfLength.KILOMETERS,
+    ),
+    (
+        "precipitation_amount",
+        "precipitation",
+        "precipitation_unit",
+        DistanceConverter,
+        UnitOfLength.MILLIMETERS,
+    ),
 )
 
 _WEATHER_FIELDS = (
@@ -212,8 +270,9 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
         self._provider_data: FlightData | None = None
 
     async def _async_update_data(self) -> FlightData:
-        weather_result, kp_result = await asyncio.gather(
+        weather_result, entity_forecast, kp_result = await asyncio.gather(
             self._fetch_weather(),
+            self._fetch_weather_entity_forecast(),
             self._fetch_kp(),
         )
 
@@ -227,7 +286,8 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
                 provider_data.source_updated_at["kp_index"] = kp_result[1]
         provider_data.retrieved_at = datetime.now(UTC)
         provider_data.forecast = self._build_forecast(
-            weather_result.hourly, provider_data.retrieved_at
+            self._merge_weather_entity_forecast(entity_forecast, weather_result.hourly),
+            provider_data.retrieved_at,
         )
         self._provider_data = provider_data.copy()
         return self._build_current_data(provider_data)
@@ -304,7 +364,7 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
                     ),
                 )
             )
-        return tuple(forecast)
+        return tuple(forecast[:FORECAST_HOURS])
 
     async def _fetch_weather(self) -> _ProviderWeather:
         if self._provider == PROVIDER_NONE:
@@ -642,6 +702,104 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
             if now - observed_at <= max_age:
                 return value, observed_at
         return None, None
+
+    async def _fetch_weather_entity_forecast(self) -> dict[datetime, FlightData]:
+        """Read the selected Home Assistant entity's hourly forecast."""
+        if not (entity_id := self.config.get(CONF_WEATHER_ENTITY)):
+            return {}
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state == STATE_UNAVAILABLE:
+            return {}
+        features = state.attributes.get(ATTR_SUPPORTED_FEATURES, 0)
+        if not isinstance(features, int) or not (
+            features & WeatherEntityFeature.FORECAST_HOURLY
+        ):
+            return {}
+
+        try:
+            async with asyncio.timeout(15):
+                response = await self.hass.services.async_call(
+                    WEATHER_DOMAIN,
+                    SERVICE_GET_FORECASTS,
+                    {"type": "hourly"},
+                    target={"entity_id": entity_id},
+                    blocking=True,
+                    return_response=True,
+                )
+        except (HomeAssistantError, TimeoutError, aiohttp.ClientError) as err:
+            _LOGGER.debug("Home Assistant weather forecast unavailable: %s", err)
+            return {}
+
+        rows = (response or {}).get(entity_id, {}).get("forecast")
+        if not isinstance(rows, list):
+            return {}
+
+        forecast = {}
+        for row in rows:
+            if (
+                not isinstance(row, dict)
+                or (start := _parse_datetime(row.get("datetime"))) is None
+            ):
+                continue
+            data = self._weather_entity_forecast_data(row, state.attributes)
+            self._attribute_weather(data, entity_id)
+            if data.sources:
+                forecast[start] = data
+        return forecast
+
+    @staticmethod
+    def _weather_entity_forecast_data(
+        row: Mapping[str, Any], units: Mapping[str, Any]
+    ) -> FlightData:
+        converted = {}
+        for (
+            field_name,
+            key,
+            unit_key,
+            converter,
+            target_unit,
+        ) in _WEATHER_ENTITY_FORECAST_UNITS:
+            value = _as_float(row.get(key))
+            unit = units.get(unit_key)
+            if (
+                value is not None
+                and isinstance(unit, str)
+                and unit in converter.VALID_UNITS
+            ):
+                converted[field_name] = converter.convert(value, unit, target_unit)
+
+        condition = row.get("condition")
+        wet = isinstance(condition, str) and condition in PRECIPITATING_WEATHER_STATES
+        return FlightData(
+            **converted,
+            wind_direction=_as_float(row.get("wind_bearing")),
+            cloud_cover=_as_float(row.get("cloud_coverage")),
+            precipitation_active=True if wet else None,
+            precipitation_probability=_as_float(row.get("precipitation_probability")),
+        )
+
+    def _merge_weather_entity_forecast(
+        self,
+        forecast: dict[datetime, FlightData],
+        fallback: dict[datetime, FlightData],
+    ) -> dict[datetime, FlightData]:
+        # Some time zones use a fractional hour. Keep the entity's actual start
+        # time and avoid counting the cloud model's overlapping hourly slot twice.
+        entity_hours = {
+            start.replace(minute=0, second=0, microsecond=0) for start in forecast
+        }
+        merged = {
+            start: data
+            for start, data in fallback.items()
+            if start.replace(minute=0, second=0, microsecond=0) not in entity_hours
+        }
+        for start, data in forecast.items():
+            merged[start] = (
+                self._merge_weather(data, fallback[start])
+                if start in fallback
+                else data
+            )
+        return merged
 
     def _apply_weather_entity(self, data: FlightData) -> None:
         entity_id = self.config.get(CONF_WEATHER_ENTITY)

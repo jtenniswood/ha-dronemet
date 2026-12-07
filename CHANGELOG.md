@@ -5,6 +5,8 @@
 - Add a rolling three-day hourly flight weather forecast with a good-hour
   count, an hourly breakdown in the example dashboard, and missing-data
   handling for partial forecasts.
+- Reuse the selected Home Assistant weather entity's hourly forecast, with
+  optional cloud fallback for missing hours and forecast fields.
 
 ## 0.2.0-beta.7
 

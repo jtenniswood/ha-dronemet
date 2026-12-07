@@ -245,3 +245,165 @@ class CoordinatorTests(TestCase):
         self.assertEqual(merged[noon].precipitation_probability, 10)
         self.assertEqual(merged[later].temperature, 20)
         self.assertIsNone(merged[later].cloud_base)
+
+    def test_weather_entity_forecast_uses_home_assistant_display_units(self) -> None:
+        """Read hourly data from the selected entity and normalize its units."""
+        from homeassistant.components.weather import WeatherEntityFeature
+        from homeassistant.core import State
+
+        from custom_components.drone_met.coordinator import DroneMetCoordinator
+
+        coordinator = object.__new__(DroneMetCoordinator)
+        coordinator.config = {"weather_entity": "weather.launch_site"}
+        coordinator.hass = mock.Mock()
+        coordinator.hass.states.get.return_value = State(
+            "weather.launch_site",
+            "unknown",
+            {
+                "supported_features": WeatherEntityFeature.FORECAST_HOURLY,
+                "wind_speed_unit": "mph",
+                "temperature_unit": "°F",
+                "visibility_unit": "mi",
+                "precipitation_unit": "in",
+            },
+        )
+        call = coordinator.hass.services.async_call = mock.AsyncMock(
+            return_value={
+                "weather.launch_site": {
+                    "forecast": [
+                        {
+                            "datetime": "2026-08-30T13:00:00+01:00",
+                            "condition": "rainy",
+                            "wind_speed": 10,
+                            "wind_gust_speed": 15,
+                            "temperature": 68,
+                            "visibility": 5,
+                            "precipitation": 0.1,
+                            "precipitation_probability": 40,
+                            "cloud_coverage": 90,
+                        },
+                        {"datetime": "malformed", "wind_speed": 1},
+                    ],
+                }
+            }
+        )
+
+        forecast = asyncio.run(coordinator._fetch_weather_entity_forecast())
+
+        call.assert_awaited_once_with(
+            "weather",
+            "get_forecasts",
+            {"type": "hourly"},
+            target={"entity_id": "weather.launch_site"},
+            blocking=True,
+            return_response=True,
+        )
+        self.assertEqual(list(forecast), [datetime(2026, 8, 30, 12, tzinfo=UTC)])
+        (hour,) = forecast.values()
+        self.assertAlmostEqual(hour.wind_speed, 4.4704)
+        self.assertAlmostEqual(hour.gust_speed, 6.7056)
+        self.assertAlmostEqual(hour.temperature, 20)
+        self.assertAlmostEqual(hour.visibility, 8.04672)
+        self.assertAlmostEqual(hour.precipitation_amount, 2.54)
+        self.assertTrue(hour.precipitation_active)
+        self.assertEqual(hour.precipitation_probability, 40)
+        self.assertEqual(hour.cloud_cover, 90)
+        self.assertEqual(hour.sources["wind_speed"], "weather.launch_site")
+
+    def test_weather_entity_forecast_skips_unavailable_and_daily_only_sources(
+        self,
+    ) -> None:
+        from homeassistant.components.weather import WeatherEntityFeature
+        from homeassistant.core import State
+
+        from custom_components.drone_met.coordinator import DroneMetCoordinator
+
+        coordinator = object.__new__(DroneMetCoordinator)
+        coordinator.config = {"weather_entity": "weather.launch_site"}
+        coordinator.hass = mock.Mock()
+        call = coordinator.hass.services.async_call = mock.AsyncMock()
+        for status, features in (
+            ("unavailable", WeatherEntityFeature.FORECAST_HOURLY),
+            ("sunny", WeatherEntityFeature.FORECAST_DAILY),
+        ):
+            with self.subTest(status=status, features=features):
+                coordinator.hass.states.get.return_value = State(
+                    "weather.launch_site", status, {"supported_features": features}
+                )
+                self.assertEqual(
+                    asyncio.run(coordinator._fetch_weather_entity_forecast()), {}
+                )
+        call.assert_not_awaited()
+
+    def test_weather_entity_hourly_forecast_can_fall_back_on_service_error(
+        self,
+    ) -> None:
+        from homeassistant.components.weather import WeatherEntityFeature
+        from homeassistant.core import State
+        from homeassistant.exceptions import HomeAssistantError
+
+        from custom_components.drone_met.coordinator import (
+            DroneMetCoordinator,
+            _ProviderWeather,
+        )
+        from custom_components.drone_met.models import FlightData
+
+        coordinator = object.__new__(DroneMetCoordinator)
+        coordinator.config = {"weather_entity": "weather.launch_site"}
+        coordinator._lat = 51.5
+        coordinator._lon = 0
+        coordinator.hass = mock.Mock()
+        coordinator.hass.states.get.return_value = State(
+            "weather.launch_site",
+            "sunny",
+            {"supported_features": WeatherEntityFeature.FORECAST_HOURLY},
+        )
+        start = datetime.now(UTC) + timedelta(hours=1)
+        coordinator._fetch_weather = mock.AsyncMock(
+            return_value=_ProviderWeather(hourly={start: FlightData(wind_speed=12)})
+        )
+        coordinator._fetch_kp = mock.AsyncMock(return_value=(None, None, {}))
+        coordinator._build_current_data = mock.Mock(side_effect=lambda data: data)
+        coordinator.hass.services.async_call = mock.AsyncMock(
+            side_effect=HomeAssistantError("weather service is unavailable")
+        )
+
+        data = asyncio.run(coordinator._async_update_data())
+
+        (hour,) = data.forecast
+        self.assertEqual(hour.start, start)
+        self.assertEqual(hour.condition, "bad")
+        self.assertEqual(dict(hour.issues)["wind"], "bad")
+
+    def test_weather_entity_forecast_prefers_matching_values_and_fills_missing_hours(
+        self,
+    ) -> None:
+        from custom_components.drone_met.coordinator import DroneMetCoordinator
+        from custom_components.drone_met.models import FlightData
+
+        coordinator = object.__new__(DroneMetCoordinator)
+        coordinator.config = {}
+        noon = datetime(2026, 8, 30, 12, tzinfo=UTC)
+        one = noon + timedelta(hours=1)
+        half_past_one = one + timedelta(minutes=30)
+        two = noon + timedelta(hours=2)
+        forecast = {
+            noon: FlightData(temperature=20.0, wind_speed=6),
+            half_past_one: FlightData(temperature=21.0),
+        }
+        fallback = {
+            noon: FlightData(
+                temperature=18.0, visibility=12, wind_speed_levels={"80m": 8}
+            ),
+            one: FlightData(temperature=18.5, visibility=11),
+            two: FlightData(temperature=19.0),
+        }
+
+        result = coordinator._merge_weather_entity_forecast(forecast, fallback)
+
+        self.assertEqual(sorted(result), [noon, half_past_one, two])
+        self.assertEqual(result[noon].temperature, 20.0)
+        self.assertEqual(result[noon].visibility, 12)
+        self.assertEqual(result[noon].wind_speed, 8)
+        self.assertIsNone(result[half_past_one].visibility)
+        self.assertEqual(result[two].temperature, 19.0)

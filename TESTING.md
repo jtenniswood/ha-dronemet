@@ -47,7 +47,9 @@ source attribute for each case.
 | Rain sensor is `off`, provider probability is 10–30% | Precipitation `caution` |
 | Cloud weather provider is configured | Forecast sensor counts good hours and exposes up to 72 upcoming scores in hourly attributes |
 | Forecast provider is unavailable or missing fields | Current conditions still use available inputs, and missing required forecast values cannot score good |
-| Local-only mode is configured | Current conditions continue working without a forecast sensor |
+| An hourly Home Assistant weather entity and a cloud provider are configured | The entity supplies its forecast values and the provider fills gaps |
+| Local-only mode is configured with an hourly Home Assistant weather entity | Forecast values come from the selected entity |
+| Local-only mode is configured without a weather entity | Current conditions continue working without a forecast sensor |
 | Local wind sensor is selected and available | Wind source is the local entity; provider fills unrelated fields |
 | Local wind sensor becomes unavailable | Wind falls back to weather entity/provider, or becomes unknown |
 | Outdoor lux sensor is selected | Daylight attribute `estimated: false` |

@@ -43,6 +43,7 @@ from .const import (
     CONF_LOCAL_CLOUD_BASE_ENTITY,
     CONF_LOCAL_SATELLITE_ENTITY,
     CONF_SATELLITES_REQUIRED,
+    CONF_WEATHER_ENTITY,
     CONF_WEATHER_PROVIDER,
     CORE_CONDITIONS,
     DEFAULT_CLOUD_CLEARANCE_REQUIRED,
@@ -348,7 +349,11 @@ async def async_setup_entry(
             if description.key != "cloud_base" or cloud_clearance_enabled
         ),
     ]
-    if coordinator.config.get(CONF_WEATHER_PROVIDER, DEFAULT_PROVIDER) != PROVIDER_NONE:
+    if (
+        coordinator.config.get(CONF_WEATHER_ENTITY)
+        or coordinator.config.get(CONF_WEATHER_PROVIDER, DEFAULT_PROVIDER)
+        != PROVIDER_NONE
+    ):
         entities.append(FlightForecastSensor(coordinator, entry))
     async_add_entities(entities)
 
