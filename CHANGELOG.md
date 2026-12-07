@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- Add DJI camera drone presets, including the Lito X1 and Avata 2, with
-  model-specific wind resistance ratings.
+- Add DJI camera drone presets for current and discontinued models, including
+  the Lito X1, Avata 2, Spark, and Phantom lineup. Convert published early
+  Phantom wind guidance from the Beaufort scale.
 - When changing to a different preset, apply its wind, gust, and temperature
   limits by default. The reconfigure form can keep previously saved limits.
 
