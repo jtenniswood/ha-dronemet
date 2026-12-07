@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
 )
+from homeassistant.helpers.typing import ConfigType
 
 from .const import DERIVED_UPDATE_INTERVAL, LOCAL_ENTITY_OPTIONS, PLATFORMS
 from .coordinator import DroneMetCoordinator
@@ -24,6 +27,20 @@ class DroneMetRuntimeData:
 
 
 DroneMetConfigEntry = ConfigEntry[DroneMetRuntimeData]
+
+
+async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
+    """Serve the dashboard card bundled with the integration."""
+    await hass.http.async_register_static_paths(
+        [
+            StaticPathConfig(
+                "/drone_met/dronemet-card.js",
+                str(Path(__file__).parent / "frontend" / "dronemet-card.js"),
+                cache_headers=False,
+            )
+        ]
+    )
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: DroneMetConfigEntry) -> bool:
