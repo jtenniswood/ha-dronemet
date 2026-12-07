@@ -151,14 +151,38 @@ class CoordinatorTests(TestCase):
         self.assertEqual(dry.gust_speed, 9)
         self.assertEqual(dry.precipitation_probability, 10)
         self.assertFalse(dry.precipitation_active)
+        self.assertEqual(dry.weather_condition, "sunny")
         self.assertEqual(wet.gust_speed, 12)
         self.assertEqual(wet.precipitation_amount, 2)
         self.assertTrue(wet.precipitation_active)
+        self.assertEqual(wet.weather_condition, "rainy")
         self.assertIsNone(incomplete.visibility)
         self.assertIsNone(incomplete.gust_speed)
         self.assertEqual(
             coordinator._session.get.call_args.kwargs["params"]["forecast_hours"], 74
         )
+
+    def test_metno_weather_symbols_match_forecast_weather_states(self) -> None:
+        from custom_components.drone_met.coordinator import DroneMetCoordinator
+
+        coordinator = object.__new__(DroneMetCoordinator)
+        for symbol, expected in (
+            ("clearsky_night", "clear-night"),
+            ("heavyrainshowers_day", "pouring"),
+            ("lightsnowshowers_night", "snowy"),
+            ("sleetandthunder_day", "lightning-rainy"),
+            (None, None),
+        ):
+            with self.subTest(symbol=symbol):
+                row = {
+                    "data": {
+                        "instant": {"details": {"wind_speed": 4}},
+                        "next_1_hours": {"summary": {"symbol_code": symbol}},
+                    },
+                }
+                data = coordinator._metno_data(row, forecast=True)
+                self.assertEqual(data.weather_condition, expected)
+                self.assertEqual(data.wind_speed, 4)
 
     def test_forecast_rolls_forward_with_configured_limits_and_hourly_daylight(
         self,
@@ -179,6 +203,7 @@ class CoordinatorTests(TestCase):
         hour = timedelta(hours=1)
         noon = now.replace(hour=12, minute=0)
         clear = FlightData(
+            weather_condition="sunny",
             wind_speed=5,
             gust_speed=7,
             temperature=16,
@@ -212,9 +237,50 @@ class CoordinatorTests(TestCase):
             [item.condition for item in forecast],
             ["good", "caution", "unknown", "bad", "good"],
         )
+        self.assertEqual(forecast[1].weather_condition, "sunny")
+        self.assertTrue(forecast[1].is_daytime)
+        self.assertEqual(forecast[1].wind_speed, 6)
+        self.assertEqual(forecast[1].gust_speed, 7)
+        self.assertEqual(forecast[1].precipitation_probability, 5)
+        self.assertFalse(forecast[3].is_daytime)
         self.assertEqual(dict(forecast[1].issues), {"wind": "caution"})
         self.assertEqual(dict(forecast[2].issues), {"visibility": "unknown"})
         self.assertEqual(dict(forecast[3].issues), {"daylight": "bad"})
+
+    def test_forecast_sensor_reports_wind_in_home_assistant_units(self) -> None:
+        from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
+
+        from custom_components.drone_met.models import FlightData, ForecastHour
+        from custom_components.drone_met.sensor import FlightForecastSensor
+
+        forecast = FlightForecastSensor(mock.Mock(), mock.Mock(entry_id="launch_site"))
+        forecast.coordinator.data = FlightData(
+            forecast=(
+                ForecastHour(
+                    start=datetime(2026, 8, 30, 12, tzinfo=UTC),
+                    condition="caution",
+                    issues=(("wind", "caution"),),
+                    weather_condition="partlycloudy",
+                    wind_speed=5,
+                    gust_speed=0,
+                ),
+            )
+        )
+        forecast.hass = mock.Mock()
+        for units, unit, wind_speed in (
+            (METRIC_SYSTEM, "km/h", 18),
+            (US_CUSTOMARY_SYSTEM, "mph", 11.184681460272),
+        ):
+            with self.subTest(unit=unit):
+                forecast.hass.config.units = units
+                attributes = forecast.extra_state_attributes
+                (hour,) = attributes["hourly"]
+                self.assertEqual(attributes["wind_speed_unit"], unit)
+                self.assertAlmostEqual(hour["wind_speed"], wind_speed)
+                self.assertEqual(hour["gust_speed"], 0)
+                self.assertEqual(hour["weather_condition"], "partlycloudy")
+                self.assertEqual(hour["condition"], "caution")
+                self.assertIsNone(hour["precipitation_probability"])
 
     def test_forecast_merges_only_matching_provider_hours(self) -> None:
         """Fallback inputs fill gaps without mixing forecast hours."""
@@ -300,6 +366,7 @@ class CoordinatorTests(TestCase):
         )
         self.assertEqual(list(forecast), [datetime(2026, 8, 30, 12, tzinfo=UTC)])
         (hour,) = forecast.values()
+        self.assertEqual(hour.weather_condition, "rainy")
         self.assertAlmostEqual(hour.wind_speed, 4.4704)
         self.assertAlmostEqual(hour.gust_speed, 6.7056)
         self.assertAlmostEqual(hour.temperature, 20)

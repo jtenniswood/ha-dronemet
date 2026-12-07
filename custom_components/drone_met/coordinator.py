@@ -89,6 +89,32 @@ from .twilight import estimate_outdoor_illuminance
 _LOGGER = logging.getLogger(__name__)
 
 _HOUR = timedelta(hours=1)
+# WMO weather interpretation codes reported by Open-Meteo.
+_WMO_WEATHER_CONDITIONS = {
+    code: condition
+    for condition, codes in (
+        ("sunny", (0, 1)),
+        ("partlycloudy", (2,)),
+        ("cloudy", (3,)),
+        ("fog", (45, 48)),
+        ("rainy", (51, 53, 55, 56, 57, 61, 63, 66, 80, 81)),
+        ("pouring", (65, 67, 82)),
+        ("snowy", (71, 73, 75, 77, 85, 86)),
+        ("lightning", (95,)),
+        ("hail", (96, 99)),
+    )
+    for code in codes
+}
+_METNO_WEATHER_CONDITIONS = {
+    "clearsky": "sunny",
+    "fair": "partlycloudy",
+    "partlycloudy": "partlycloudy",
+    "cloudy": "cloudy",
+    "fog": "fog",
+    "rain": "rainy",
+    "snow": "snowy",
+    "sleet": "snowy-rainy",
+}
 _OPENMETEO_COMMON_FIELDS = (
     "temperature_2m",
     "precipitation",
@@ -145,6 +171,7 @@ _WEATHER_ENTITY_FORECAST_UNITS = (
 )
 
 _WEATHER_FIELDS = (
+    "weather_condition",
     "wind_speed",
     "gust_speed",
     "wind_direction",
@@ -169,6 +196,21 @@ def _as_float(value: Any) -> float | None:
     if result != result or result in (float("inf"), float("-inf")):
         return None
     return result
+
+
+def _metno_weather_condition(value: Any) -> str | None:
+    """Map a MET Norway summary symbol to a Home Assistant weather state."""
+    if not isinstance(value, str):
+        return None
+    symbol, _, daylight = value.partition("_")
+    if symbol == "clearsky" and daylight == "night":
+        return "clear-night"
+    if symbol.endswith("andthunder"):
+        return "lightning-rainy"
+    if symbol.startswith("heavyrain"):
+        return "pouring"
+    symbol = symbol.removeprefix("light").removeprefix("heavy").removesuffix("showers")
+    return _METNO_WEATHER_CONDITIONS.get(symbol)
 
 
 def _parse_datetime(value: Any) -> datetime | None:
@@ -357,6 +399,15 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
                 ForecastHour(
                     start=start,
                     condition=overall_condition(scores, required),
+                    weather_condition=data.weather_condition,
+                    is_daytime=(
+                        data.solar_elevation >= 0
+                        if data.solar_elevation is not None
+                        else None
+                    ),
+                    wind_speed=data.wind_speed,
+                    gust_speed=data.gust_speed,
+                    precipitation_probability=data.precipitation_probability,
                     issues=tuple(
                         (key, scores[key])
                         for key in required
@@ -571,6 +622,11 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
             )
 
         data = FlightData(
+            weather_condition=(
+                _WMO_WEATHER_CONDITIONS.get(int(weather_code))
+                if weather_code is not None and weather_code.is_integer()
+                else None
+            ),
             wind_speed=scored_wind[1] if scored_wind else None,
             wind_speed_levels=levels,
             gust_speed=_as_float(values.get("wind_gusts_10m")),
@@ -623,7 +679,10 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
         values = row["data"]
         instant = values["instant"]["details"]
         wind_speed = _as_float(instant.get("wind_speed"))
+        next_hour = values.get("next_1_hours", {})
+        symbol = next_hour.get("summary", {}).get("symbol_code")
         data = FlightData(
+            weather_condition=_metno_weather_condition(symbol),
             wind_speed=wind_speed,
             wind_speed_levels={"10m": wind_speed} if wind_speed is not None else {},
             gust_speed=_as_float(instant.get("wind_speed_of_gust")),
@@ -635,10 +694,10 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
             provider_observed_at=_parse_datetime(row.get("time")),
         )
         if forecast:
-            next_hour = values.get("next_1_hours", {}).get("details", {})
-            data.precipitation_amount = _as_float(next_hour.get("precipitation_amount"))
+            details = next_hour.get("details", {})
+            data.precipitation_amount = _as_float(details.get("precipitation_amount"))
             data.precipitation_probability = _as_float(
-                next_hour.get("probability_of_precipitation")
+                details.get("probability_of_precipitation")
             )
         self._attribute_weather(data, "MET Norway")
         return data
@@ -772,6 +831,12 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
         wet = isinstance(condition, str) and condition in PRECIPITATING_WEATHER_STATES
         return FlightData(
             **converted,
+            weather_condition=(
+                condition
+                if isinstance(condition, str)
+                and condition not in {"", STATE_UNKNOWN, STATE_UNAVAILABLE}
+                else None
+            ),
             wind_direction=_as_float(row.get("wind_bearing")),
             cloud_cover=_as_float(row.get("cloud_coverage")),
             precipitation_active=True if wet else None,
@@ -807,6 +872,9 @@ class DroneMetCoordinator(DataUpdateCoordinator[FlightData]):
         if state is None or state.state in {STATE_UNKNOWN, STATE_UNAVAILABLE}:
             return
 
+        data.weather_condition = state.state
+        data.sources["weather_condition"] = entity_id
+        data.source_updated_at["weather_condition"] = state.last_updated
         attrs = state.attributes
         source = entity_id
         candidates: tuple[

@@ -117,8 +117,10 @@ required. Observed Kp and satellite counts remain on the current-conditions
 entities.
 
 The sensor attributes provide the next good hour, the last retrieval time and
-the available hourly results. If fewer than 72 forecasts are available, only
-the returned hours are shown. Missing required inputs cannot produce a good
+the available hourly results, including the weather condition, scored wind
+speed, gusts, and precipitation probability when available. Wind values use
+Home Assistant's configured wind-speed unit. If fewer than 72 forecasts are
+available, only the returned hours are shown. Missing required inputs cannot produce a good
 score. A count of zero means the forecast has no good hours. With no forecast
 data, the sensor is unknown. Use the live conditions and check the location
 again before flying.

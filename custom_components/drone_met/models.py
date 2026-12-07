@@ -202,12 +202,18 @@ class ForecastHour:
     start: datetime
     condition: str
     issues: tuple[tuple[str, str], ...]
+    weather_condition: str | None = None
+    is_daytime: bool | None = None
+    wind_speed: float | None = None
+    gust_speed: float | None = None
+    precipitation_probability: float | None = None
 
 
 @dataclass(slots=True)
 class FlightData:
     """Current merged inputs and derived conditions for one location."""
 
+    weather_condition: str | None = None
     wind_speed: float | None = None
     wind_speed_levels: dict[str, float] = field(default_factory=dict)
     gust_speed: float | None = None

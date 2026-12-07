@@ -25,6 +25,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util.unit_conversion import SpeedConverter
 
 from . import DroneMetConfigEntry
 from .const import (
@@ -380,6 +381,7 @@ class FlightConditionsSensor(DroneMetEntity, SensorEntity):
         issues = {key: value for key, value in data.scores.items() if value != "good"}
         return {
             "issues": issues,
+            "weather_condition": data.weather_condition,
             "provider_observed_at": data.provider_observed_at,
             "retrieved_at": data.retrieved_at,
             "data_errors": data.errors or None,
@@ -407,8 +409,18 @@ class FlightForecastSensor(DroneMetEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         forecast = self.coordinator.data.forecast
+        units = self.hass.config.units
+        native_unit = UnitOfSpeed.METERS_PER_SECOND
+        display_unit = (
+            units.get_converted_unit(SensorDeviceClass.WIND_SPEED, native_unit)
+            or units.wind_speed_unit
+        )
+        display_speed = SpeedConverter.converter_factory_allow_none(
+            native_unit, display_unit
+        )
         return {
             "retrieved_at": self.coordinator.data.retrieved_at,
+            "wind_speed_unit": display_unit,
             "next_good_hour": next(
                 (
                     hour.start.isoformat()
@@ -422,6 +434,11 @@ class FlightForecastSensor(DroneMetEntity, SensorEntity):
                     "start": hour.start.isoformat(),
                     "condition": hour.condition,
                     "issues": dict(hour.issues),
+                    "weather_condition": hour.weather_condition,
+                    "is_daytime": hour.is_daytime,
+                    "wind_speed": display_speed(hour.wind_speed),
+                    "gust_speed": display_speed(hour.gust_speed),
+                    "precipitation_probability": hour.precipitation_probability,
                 }
                 for hour in forecast
             ],
