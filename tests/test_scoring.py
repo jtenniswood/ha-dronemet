@@ -4,10 +4,12 @@ from unittest import TestCase
 
 from custom_components.drone_met.const import (
     CONDITION_CLOUD_CLEARANCE,
+    CONDITION_GUSTS,
     CONDITION_KP,
     CONDITION_PRECIPITATION,
     CONDITION_SATELLITES,
     CONDITION_WIND,
+    CONF_DRONE_MODEL,
     SCORE_BAD,
     SCORE_CAUTION,
     SCORE_GOOD,
@@ -16,6 +18,7 @@ from custom_components.drone_met.const import (
 from custom_components.drone_met.models import (
     MINI_4_PRO_THRESHOLDS,
     FlightData,
+    get_thresholds,
 )
 from custom_components.drone_met.scoring import (
     evaluate_conditions,
@@ -40,6 +43,20 @@ class ScoringTests(TestCase):
         self.assertEqual(good[CONDITION_WIND], SCORE_GOOD)
         self.assertEqual(caution[CONDITION_WIND], SCORE_CAUTION)
         self.assertEqual(bad[CONDITION_WIND], SCORE_BAD)
+
+    def test_aircraft_specific_wind_and_gust_boundaries(self) -> None:
+        for model, limit in (("dji_neo", 8.0), ("dji_phantom_1", 7.9)):
+            thresholds = get_thresholds({CONF_DRONE_MODEL: model})
+            at_limit = evaluate_conditions(
+                FlightData(wind_speed=limit, gust_speed=limit), thresholds
+            )
+            above_limit = evaluate_conditions(
+                FlightData(wind_speed=limit + 0.1, gust_speed=limit + 0.1), thresholds
+            )
+            for key in (CONDITION_WIND, CONDITION_GUSTS):
+                with self.subTest(model=model, condition=key):
+                    self.assertEqual(at_limit[key], SCORE_CAUTION)
+                    self.assertEqual(above_limit[key], SCORE_BAD)
 
     def test_actual_precipitation_is_always_bad(self) -> None:
         scores = evaluate_conditions(

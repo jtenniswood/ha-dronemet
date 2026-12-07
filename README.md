@@ -72,6 +72,85 @@ The preset deliberately uses a more
 conservative 0 °C hard minimum and 5 °C recommended minimum. Every threshold
 is editable in **Settings → Devices & services → DroneMet → Configure**.
 
+### DJI drone profiles
+
+The presets cover DJI's current and discontinued consumer and cinematography
+aircraft, including the original Phantom models. Controller and accessory
+bundles use the preset for their aircraft. See the [DJI Store lineup](https://store.dji.com/uk?set_country=gb),
+[aircraft specifications index](https://support.dji.com/help/content?customId=en-us03400006554&lang=en&re=US&spaceId=34),
+and [download archive](https://www.dji.com/downloads). Use **Custom drone**
+for specialist and enterprise aircraft.
+
+| Drone | DroneMet hard wind and gust limit (m/s) | DJI aircraft operating temperature (°C) |
+|---|---:|---:|
+| [DJI Air 2S](https://www.dji.com/support/product/air-2s) | 10.7 | 0 to 40 |
+| [DJI Air 3](https://www.dji.com/support/product/air-3) | 12 | −10 to 40 |
+| [DJI Air 3S](https://www.dji.com/air-3s/specs) | 12 | −10 to 40 |
+| [DJI Avata](https://www.dji.com/avata/specs) | 10.7 | −10 to 40 |
+| [DJI Avata 2](https://www.dji.com/avata-2/specs) | 10.7 | −10 to 40 |
+| [DJI Avata 360](https://www.dji.com/se/avata-360/specs?set_region=SE) | 10.7 | −10 to 40 |
+| [DJI Flip](https://www.dji.com/flip/specs) | 10.7 | −10 to 40 |
+| [DJI FPV](https://dl.djicdn.com/downloads/DJI_FPV/20230725/DJI_FPV_Explorer_Combo_Safety_Guidelines_v1.0_5langs.pdf#page=2) | 13.8 | −10 to 40 |
+| [DJI Inspire 1](https://www.dji.com/support/product/inspire-1) | 10 | −10 to 40 |
+| [DJI Inspire 1 Pro](https://www-v1.dji.com/inspire-1-pro-and-raw/spec.html) | 10 | −10 to 40 |
+| [DJI Inspire 1 RAW](https://www.dji.com/downloads/products/inspire-1-pro-and-raw) | 10 | −10 to 40 |
+| [DJI Inspire 1 V2.0](https://www.dji.com/products/compare-inspire) | 10 | −10 to 40 |
+| [DJI Inspire 2](https://www.dji.com/inspire-2/specs) | 10 | −20 to 40 |
+| [DJI Inspire 3](https://www.dji.com/inspire-3/specs) | 12 at takeoff and landing | −20 to 40 |
+| [DJI Lito 1](https://www.dji.com/uk/lito-1/specs?set_region=GB&site=brandsite) | 10.7 | 0 to 40 |
+| [DJI Lito X1](https://www.dji.com/se/lito-x1/specs?set_region=SE) | 10.7 | −10 to 40 |
+| [DJI Mavic 2 Pro](https://www.dji.com/mavic-2/info#specs) | 8 | −10 to 40 |
+| [DJI Mavic 2 Zoom](https://www.dji.com/mavic-2/info#specs) | 8 | −10 to 40 |
+| [DJI Mavic 3](https://www.dji.com/mavic-3/specs) | 12 | −10 to 40 |
+| [DJI Mavic 3 Cine](https://www.dji.com/mavic-3/specs) | 12 | −10 to 40 |
+| [DJI Mavic 3 Classic](https://www.dji.com/mavic-3-classic/specs) | 12 | −10 to 40 |
+| [DJI Mavic 3 Pro](https://www.dji.com/mavic-3-pro/specs) | 12 | −10 to 40 |
+| [DJI Mavic 3 Pro Cine](https://www.dji.com/mavic-3-pro/specs) | 12 | −10 to 40 |
+| [DJI Mavic 4 Pro](https://www.dji.com/mavic-4-pro/specs) | 12 | −10 to 40 |
+| [DJI Mavic Air](https://www.dji.com/mavic-air/info#specs) | 8 | 0 to 40 |
+| [DJI Mavic Air 2](https://www.dji.com/mavic-air-2/specs) | 8.5 | −10 to 40 |
+| [DJI Mavic Mini](https://www.dji.com/support/product/mavic-mini) | 8 | 0 to 40 |
+| [DJI Mavic Pro](https://www.dji.com/mavic/info) | 8 | 0 to 40 |
+| [DJI Mavic Pro Platinum](https://www.dji.com/support/product/mavic-pro-platinum) | 8 | 0 to 40 |
+| [DJI Mini 2](https://www.dji.com/mini-2/specs) | 8.5 | 0 to 40 |
+| [DJI Mini 2 SE](https://www.dji.com/mini-2-se/specs) | 10.7 | 0 to 40 |
+| [DJI Mini 3](https://www.dji.com/mini-3/specs) | 10.7 | −10 to 40 |
+| [DJI Mini 3 Pro](https://www.dji.com/support/product/mini-3-pro) | 10.7 | −10 to 40 |
+| [DJI Mini 4 Pro](https://www.dji.com/mini-4-pro/specs) | 10.7 | −10 to 40 |
+| [DJI Mini 4K](https://www.dji.com/mini-2-se/specs) | 10.7 | 0 to 40 |
+| [DJI Mini 5 Pro](https://www.dji.com/uk/mini-5-pro/specs?set_region=GB&site=brandsite) | 12 | −10 to 40 |
+| [DJI Mini SE](https://www.dji.com/mini-se/specs) | 8.5 | 0 to 40 |
+| [DJI Neo](https://www.dji.com/neo/specs) | 8 | −10 to 40 |
+| [DJI Neo 2](https://www.dji.com/uk/neo-2/specs?set_region=GB&site=brandsite) | 10.7 | −10 to 40 |
+| [DJI Phantom 1](https://dl.djicdn.com/downloads/phantom/en/PHANTOM_Quick_Start_Manual_v1.7_en.pdf) | 7.9 | −10 to 50 |
+| [DJI Phantom 2](https://dl.djicdn.com/downloads/phantom_2/en/PHANTOM2_User_Manual_v1.2_en.pdf#page=24) | 7.9 | — |
+| [DJI Phantom 2 Vision](https://dl.djicdn.com/downloads/phantom-2-vision/en/Phantom_2_Vision_User_Manual_v1.8_en.pdf#page=31) | 7.9 | — |
+| [DJI Phantom 2 Vision+](https://dl.djicdn.com/downloads/phantom_2_vision_plus/en/Phantom_2_Vision_Plus_User_Manual_v1.8_en.pdf#page=25) | 7.9 | — |
+| [DJI Phantom 3 4K](https://dl.djicdn.com/downloads/phantom_3_4k/en/Phantom_3_Safety_Guidelines_and_Disclaimer_en.pdf#page=4) | 10 | 0 to 40 |
+| [DJI Phantom 3 Advanced](https://dl.djicdn.com/downloads/phantom_3/en/Safety_Guidelines_Disclaimer_en_201509.pdf#page=5) | 10 | 0 to 40 |
+| [DJI Phantom 3 Professional](https://dl.djicdn.com/downloads/phantom_3/en/Safety_Guidelines_Disclaimer_en_201509.pdf#page=5) | 10 | 0 to 40 |
+| [DJI Phantom 3 SE](https://dl.djicdn.com/downloads/phantom_3_se/20170810/Phantom+3+Series+Disclaimer+and+Safety+Guidelines-EN.pdf#page=4) | 10 | 0 to 40 |
+| [DJI Phantom 3 Standard](https://www.dji.com/downloads/products/phantom-3-standard) | 10 | 0 to 40 |
+| [DJI Phantom 4](https://www.dji.com/support/product/phantom-4) | 10 | 0 to 40 |
+| [DJI Phantom 4 Advanced](https://www.dji.com/support/product/phantom-4-adv) | 10 | 0 to 40 |
+| [DJI Phantom 4 Pro](https://www.dji.com/support/product/phantom-4-pro) | 10 | 0 to 40 |
+| [DJI Phantom 4 Pro V2.0](https://www.dji.com/phantom-4-pro-v2/specs) | 10 | 0 to 40 |
+| [DJI Phantom FC40](https://dl.djicdn.com/downloads/phantom_fc40/en/Phantom_FC40_User_Manual_v1.06_en.pdf) | 7.9 | −10 to 50 |
+| [DJI Spark](https://dl.djicdn.com/downloads/Spark/20170719/Disclaimer_and_Safety_Guidelines/Spark_Disclaimer_and_Safety_Guidelines_V1.2_EN.pdf#page=3) | 10 | 0 to 40 |
+
+DroneMet uses DJI's published wind rating or flight guidance for wind and
+gusts. Where DJI gives a wind-resistance range, DroneMet uses its lower end,
+rounding down to one decimal place when converting from km/h. The early
+Phantom manuals advise against flying above a moderate breeze or force 4.
+Those presets use 7.9 m/s, the upper end of force 4 on the
+[Beaufort scale](https://www.weather.gov/media/marine/SeaState.pdf#page=51).
+The recommended limits are at most 7 m/s for wind and 9 m/s for gusts, with at
+least 2 m/s and 1 m/s of headroom, respectively. The DJI presets use 0–40 °C
+as the hard temperature range and 5–38 °C as the recommended range.
+A dash in the table marks unavailable manufacturer temperature data.
+
+### Planned flight ceiling
+
 The default planned-flight ceiling is 120 m AGL and the default cloud-base
 caution buffer is 100 m. Set the ceiling to 100 m (or your lower applicable
 limit) in **Configure**. This field describes the mission envelope; it is not a
@@ -148,9 +227,17 @@ side. Follow the one-time rename procedure in [`TESTING.md`](TESTING.md).
 During setup, choose:
 
 - a label and exact coordinates for the usual launch location;
-- the DJI Mini 4 Pro preset or a custom profile;
+- a DJI preset or **Custom drone**;
 - Open-Meteo, MET Norway with Open-Meteo fallback, DMI HARMONIE with
   Open-Meteo fallback, or local weather inputs only.
+
+Use **Reconfigure** from the DroneMet entry menu to change the aircraft. When
+switching to a different DJI preset, leave **Use preset weather limits when
+changing drone** on to load its wind, gust, and temperature defaults. Turn it
+off to keep your previously saved values. Other limits and sensor settings are
+kept either way. To monitor two aircraft separately, add one DroneMet entry per
+aircraft and use distinct location labels, such as **Home Lito X1** and
+**Home Avata 2**.
 
 Open **Configure** afterward to select local entities, decide whether daylight,
 cloud clearance, Kp, or satellite count should affect the overall result, and
