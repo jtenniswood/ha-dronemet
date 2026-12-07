@@ -1,6 +1,10 @@
 # DroneMet
 
+<img src="assets/dronemet-icon.svg" alt="DroneMet logo" width="112" height="112">
+
 **Drone Flight Conditions for Home Assistant**
+
+[![Install DroneMet with My Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=PolarRaccoon&repository=ha-dronemet&category=integration)
 
 DroneMet provides a quick, local-first view of environmental conditions before
 you pack or launch a drone. It combines Home Assistant sensors, optional
@@ -122,13 +126,16 @@ real outdoor lux sensor when available.
 
 ## Installation
 
-### HACS custom repository (recommended for beta testing)
+### Install from the Marketplace or HACS
 
-1. In HACS, open **Integrations → ⋮ → Custom repositories**.
-2. Add `https://github.com/PolarRaccoon/ha-dronemet` with category
-   **Integration**.
-3. Install **DroneMet** and restart Home Assistant.
-4. Go to **Settings → Devices & services → Add integration → DroneMet**.
+1. Use the **My Home Assistant** button at the top of this page to open
+   DroneMet in your Home Assistant Marketplace (2026.11 or newer) or HACS.
+   If prompted, confirm that you want to add the custom repository.
+2. Install **DroneMet** and restart Home Assistant.
+3. Go to **Settings → Devices & services → Add integration → DroneMet**.
+
+You can also open **Custom repositories** in the Marketplace or HACS and add
+`https://github.com/PolarRaccoon/ha-dronemet` as an **Integration**.
 
 ### Manual
 
